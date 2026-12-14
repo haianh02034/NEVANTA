@@ -37,17 +37,24 @@ import type { PeriodSnapshot, SnapshotType } from '../../types/domain';
 
 const TRACK_LABELS: Record<SnapshotType, string> = {
   QUARTERLY_KPI: 'Bản chốt chỉ số theo quý',
-  CUSTOMER_BILLING: 'Bản chốt tài chính thương mại',
+  CUSTOMER_BILLING: 'Bản chốt đối soát khách hàng',
+  COMMERCIAL: 'Bản chốt tài chính thương mại',
 };
 
 const SNAPSHOT_STATUS_LABELS: Record<string, string> = {
   DRAFT: 'Bản nháp',
-  LOCKED: 'Đã chốt sổ',
+  PENDING_LOCK: 'Chờ khóa kỳ',
+  LOCKED: 'Đã chốt sổ (LOCKED)',
+  SUPERSEDED: 'Đã thay thế',
 };
 
 const formatSnapshotName = (s: PeriodSnapshot) => {
   const base =
-    s.snapshotType === 'QUARTERLY_KPI' ? 'Bản chốt chỉ số' : 'Bản chốt tài chính';
+    s.snapshotType === 'QUARTERLY_KPI'
+      ? 'Bản chốt chỉ số'
+      : s.snapshotType === 'CUSTOMER_BILLING'
+      ? 'Bản chốt khách hàng'
+      : 'Bản chốt tài chính';
   return `${base} ${s.periodCode}`;
 };
 
@@ -61,6 +68,9 @@ const PeriodLockPage: React.FC = () => {
   const {
     currentRole,
     snapshots,
+    snapshotAdjustments,
+    customers,
+    evidences,
     auditLogs,
     workspaceDocs,
     createPeriodSnapshot,
@@ -75,6 +85,7 @@ const PeriodLockPage: React.FC = () => {
   const [draftOpen, setDraftOpen] = useState(false);
   const [periodCode, setPeriodCode] = useState('Q2/2027');
   const [asOfDate, setAsOfDate] = useState('2027-06-30');
+  const [draftCustomerId, setDraftCustomerId] = useState('');
 
   // Adjustment Snapshot Modal (for LOCKED records)
   const [adjOpen, setAdjOpen] = useState(false);
@@ -83,6 +94,7 @@ const PeriodLockPage: React.FC = () => {
   const [adjValueLabel, setAdjValueLabel] = useState('');
   const [adjNumericValue, setAdjNumericValue] = useState('0');
 
+  const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const trackSnapshots = useMemo(
@@ -93,18 +105,50 @@ const PeriodLockPage: React.FC = () => {
   const selected =
     trackSnapshots.find((s) => s.snapshotId === selectedId) ?? trackSnapshots[0] ?? null;
 
-  const handleCreateDraft = () => {
-    const res = createPeriodSnapshot(periodCode.trim(), asOfDate, track);
-    setToast({ ok: res.ok, text: res.message });
-    if (res.ok && res.data) {
-      setSelectedId(res.data.snapshotId);
-      setDraftOpen(false);
+  const selectedAdjustments = useMemo(
+    () =>
+      selected
+        ? snapshotAdjustments.filter((sa) => sa.snapshotId === selected.snapshotId)
+        : [],
+    [snapshotAdjustments, selected]
+  );
+
+  const canCreateDraft =
+    !currentRole.readOnly &&
+    ['ACT-10', 'ACT-03', 'ACT-17', 'ACT-01', 'ACT-12'].includes(currentRole.roleId);
+  const isAct12 = !currentRole.readOnly && currentRole.roleId === 'ACT-12';
+
+  const handleCreateDraft = async () => {
+    if (!periodCode.trim() || !asOfDate) {
+      setToast({ ok: false, text: 'Vui lòng nhập đầy đủ kỳ chốt sổ và ngày chốt số liệu.' });
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await createPeriodSnapshot(
+        periodCode.trim(),
+        asOfDate,
+        track,
+        draftCustomerId || undefined
+      );
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok && res.data) {
+        setSelectedId(res.data.snapshotId);
+        setDraftOpen(false);
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleLock = (snapshotId: string) => {
-    const res = lockPeriodSnapshot(snapshotId);
-    setToast({ ok: res.ok, text: res.message });
+  const handleLock = async (snapshotId: string) => {
+    setSubmitting(true);
+    try {
+      const res = await lockPeriodSnapshot(snapshotId);
+      setToast({ ok: res.ok, text: res.message });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const openAdjustmentModal = (snap: PeriodSnapshot) => {
@@ -116,24 +160,34 @@ const PeriodLockPage: React.FC = () => {
     setAdjOpen(true);
   };
 
-  const handleCreateAdjustment = () => {
+  const handleCreateAdjustment = async () => {
     if (!selected) return;
     if (!adjReason.trim()) {
       setToast({ ok: false, text: 'Bắt buộc nhập lý do điều chỉnh sau chốt sổ.' });
       return;
     }
-    const res = createSnapshotAdjustment(
-      selected.snapshotId,
-      adjReason.trim(),
-      adjMetricCode,
-      adjValueLabel.trim(),
-      Number(adjNumericValue) || 0
-    );
-    setToast({ ok: res.ok, text: res.message });
-    if (res.ok && res.data) {
-      setSelectedId(res.data.snapshotId);
-      setAdjOpen(false);
+    setSubmitting(true);
+    try {
+      const res = await createSnapshotAdjustment(
+        selected.snapshotId,
+        adjReason.trim(),
+        adjMetricCode,
+        adjValueLabel.trim(),
+        Number(adjNumericValue) || 0
+      );
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok && res.data) {
+        setSelectedId(res.data.snapshotId);
+        setAdjOpen(false);
+      }
+    } finally {
+      setSubmitting(false);
     }
+  };
+
+  const getCustomerName = (cid?: string) => {
+    if (!cid) return 'Toàn hệ thống';
+    return customers.find((c) => c.customerId === cid)?.name ?? cid;
   };
 
   const columns: DataTableColumn<PeriodSnapshot>[] = [
@@ -144,7 +198,7 @@ const PeriodLockPage: React.FC = () => {
         <div>
           <p className="font-semibold text-[#0F172A]">{formatSnapshotName(s)}</p>
           <p className="text-xs text-[#64748B] tabular-nums">
-            Chốt đến {formatVnDate(s.asOfDate)}
+            {s.snapshotId} · Chốt đến {formatVnDate(s.asOfDate)} · {getCustomerName(s.customerId)}
           </p>
         </div>
       ),
@@ -154,7 +208,7 @@ const PeriodLockPage: React.FC = () => {
       header: 'Phân loại',
       render: (s) =>
         s.parentSnapshotId ? (
-          <StatusPill label="Bản điều chỉnh" tone="warning" />
+          <StatusPill label={`Điều chỉnh (${s.parentSnapshotId})`} tone="warning" />
         ) : (
           <StatusPill label="Bản chốt gốc" tone="info" />
         ),
@@ -172,79 +226,121 @@ const PeriodLockPage: React.FC = () => {
     },
   ];
 
-  // Reverse traceability chain for Independent Audit
+  // Reverse traceability chain for Independent Audit (UC-29)
   const auditTraceSteps: StepItem[] = useMemo(() => {
     if (!selected) return [];
-    const relatedAudit = auditLogs.find((a) => a.objectId === selected.snapshotId) ?? auditLogs[auditLogs.length - 1];
-    const sampleDoc = workspaceDocs[0];
+    const sourceIds = new Set(selected.lines.flatMap((l) => l.sourceIds));
+    const relatedEvidences = evidences.filter(
+      (ev) =>
+        (ev.objectRefId ? sourceIds.has(ev.objectRefId) : false) ||
+        sourceIds.has(ev.evidenceId)
+    );
+    const relatedEvidenceIds = new Set(relatedEvidences.map((ev) => ev.evidenceId));
+    const relatedWorkspaceDocIds = new Set(
+      relatedEvidences
+        .map((ev) => ev.workspaceDocumentId)
+        .filter((id): id is string => Boolean(id))
+    );
+    const relatedDocs = workspaceDocs.filter(
+      (doc) =>
+        doc.objectId === selected.snapshotId ||
+        (selected.parentSnapshotId ? doc.objectId === selected.parentSnapshotId : false) ||
+        sourceIds.has(doc.objectId) ||
+        relatedEvidenceIds.has(doc.objectId) ||
+        relatedWorkspaceDocIds.has(doc.workspaceDocumentId)
+    );
+    const relatedAudit =
+      auditLogs.find((a) => a.objectId === selected.snapshotId) ??
+      (selected.parentSnapshotId
+        ? auditLogs.find((a) => a.objectId === selected.parentSnapshotId)
+        : undefined);
     const totalSources = selected.lines.reduce((sum, l) => sum + l.sourceIds.length, 0);
     return [
       {
         id: 'snap',
-        title: `1. ${formatSnapshotName(selected)}`,
-        subtitle: `Kỳ ${selected.periodCode} · Mã xác thực: ${selected.hashDigest}`,
+        title: `1. ${formatSnapshotName(selected)} (${selected.snapshotId})`,
+        subtitle: `Kỳ ${selected.periodCode} · Checksum toàn vẹn: ${selected.hashDigest}`,
         timestamp: formatVnDate(selected.lockedAt?.slice(0, 10) ?? selected.asOfDate),
         state: 'done',
       },
       {
         id: 'decision',
-        title: `2. Phê duyệt chốt sổ (${selected.lockedBy ? resolveUserName(selected.lockedBy) : 'Chờ Trưởng dự án duyệt'})`,
+        title: `2. Phê duyệt chốt sổ Maker-Checker (${selected.lockedBy ? resolveUserName(selected.lockedBy) : 'Chờ Trưởng dự án ACT-12 duyệt'})`,
         subtitle: selected.parentSnapshotId
-          ? `Bản điều chỉnh bổ sung: ${selected.adjustmentReason}`
-          : 'Chốt sổ độc lập giữa bản chốt chỉ số quý và bản chốt tài chính thương mại.',
+          ? `Bản điều chỉnh từ ${selected.parentSnapshotId}: ${selected.adjustmentReason}`
+          : `Người lập: ${resolveUserName(selected.requestedBy)} · Độc lập giữa KPI quý & Thương mại (A04-5).`,
         state: selected.snapshotStatus === 'LOCKED' ? 'done' : 'current',
       },
       {
         id: 'rules',
-        title: '3. Dữ liệu & quy tắc tính toán',
+        title: `3. Dữ liệu & quy tắc (${selected.ruleVersionId ?? 'RV-V1'})`,
         subtitle: `Tổng hợp từ ${selected.lines.length} chỉ tiêu và ${totalSources} chứng từ nguồn liên quan.`,
         state: 'done',
       },
       {
         id: 'workspace',
         title: '4. Chứng từ lưu trữ trên Google Workspace',
-        subtitle: sampleDoc ? sampleDoc.title : 'Liên kết đầy đủ tệp chứng từ đã đồng bộ',
-        state: 'done',
+        subtitle:
+          relatedDocs.length > 0
+            ? `${relatedDocs[0].workspaceDocumentId} · ${relatedDocs[0].title}${
+                relatedDocs.length > 1 ? ` (+${relatedDocs.length - 1} tệp)` : ''
+              }`
+            : 'Không có chứng từ Workspace liên kết trực tiếp với kỳ này',
+        state: relatedDocs.length > 0 ? 'done' : 'pending',
       },
       {
         id: 'audit',
-        title: '5. Nhật ký hệ thống chống chỉnh sửa',
+        title: '5. Nhật ký hệ thống bất biến (audit_logs)',
         subtitle: relatedAudit
-          ? 'Đã ghi nhận vào nhật ký đối soát toàn vẹn'
-          : 'Lịch sử thay đổi được bảo vệ toàn vẹn',
-        state: 'done',
+          ? `#${relatedAudit.seq} · ${relatedAudit.recordHash}`
+          : 'Chưa có bản ghi nhật ký khóa kỳ khớp mã snapshot',
+        state: relatedAudit ? 'done' : 'pending',
       },
     ];
-  }, [selected, auditLogs, workspaceDocs]);
+  }, [selected, evidences, auditLogs, workspaceDocs]);
 
-  const isAct12 = !currentRole.readOnly && currentRole.roleId === 'ACT-12';
+  const isSameMakerForLock =
+    Boolean(selected) &&
+    selected?.requestedBy === currentRole.userId &&
+    selected?.snapshotStatus === 'DRAFT';
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Chốt sổ Kỳ & Kiểm tra Độc lập"
-        subtitle="Quản lý bản chốt chỉ số quý và bản chốt tài chính độc lập; bản đã chốt sổ không thể sửa đè."
+        title="Chốt sổ Kỳ & Kiểm tra Độc lập (UC-22, UC-29)"
+        subtitle="Chốt sổ độc lập theo kỳ KPI quý và đối soát khách hàng/thương mại (A04-5). Bản đã LOCKED bất biến, mọi điều chỉnh tạo bản mới trỏ parent_snapshot_id."
         badge={
           currentRole.roleId === 'ACT-13'
-            ? { label: 'Kiểm tra độc lập (Chỉ đọc)', tone: 'info' }
-            : { label: 'Chốt sổ 2 luồng độc lập', tone: 'info' }
+            ? { label: 'Kiểm tra độc lập ACT-13 (Chỉ đọc)', tone: 'info' }
+            : { label: 'Khóa kỳ Maker-Checker A04-5', tone: 'info' }
         }
         actions={
-          currentRole.readOnly ? (
-            <StatusPill label="Kiểm tra độc lập · Chỉ đọc" tone="info" />
-          ) : (
-            <Button icon={<Plus className="w-4 h-4" />} onClick={() => setDraftOpen(true)}>
+          canCreateDraft ? (
+            <Button
+              icon={<Plus className="w-4 h-4" />}
+              onClick={() => setDraftOpen(true)}
+              disabled={submitting}
+            >
               Lập bản chốt nháp
             </Button>
+          ) : (
+            <StatusPill
+              label={
+                currentRole.roleId === 'ACT-13'
+                  ? 'Kiểm tra độc lập · Chỉ đọc'
+                  : 'Không có quyền lập chốt kỳ'
+              }
+              tone="info"
+            />
           )
         }
       />
 
       {currentRole.roleId === 'ACT-13' && (
-        <Callout tone="info" title="Chế độ Kiểm tra độc lập (Chỉ đọc)">
+        <Callout tone="info" title="Chế độ Kiểm tra độc lập ACT-13 (UC-29 · Chỉ đọc)">
           <span className="inline-flex items-center gap-1.5">
             <Eye className="w-4 h-4 shrink-0" />
-            Bạn đang xem toàn bộ dữ liệu chốt sổ, chứng từ liên kết và lịch sử đối soát ở chế độ chỉ đọc. Mọi thao tác chỉnh sửa đều được khóa tự động.
+            Bạn đang truy vết toàn bộ bản chốt kỳ, checksum SHA-256, danh sách ID nguồn và chuỗi đối soát 5 bước ở chế độ chỉ đọc. Mọi thao tác ghi đều bị khóa cả ở UI lẫn PostgreSQL RLS/RPC.
           </span>
         </Callout>
       )}
@@ -255,13 +351,18 @@ const PeriodLockPage: React.FC = () => {
             tabs={[
               {
                 id: 'QUARTERLY_KPI',
-                label: 'Bản chốt chỉ số (Theo quý)',
+                label: 'Bản chốt KPI (Theo quý)',
                 count: snapshots.filter((s) => s.snapshotType === 'QUARTERLY_KPI').length,
               },
               {
                 id: 'CUSTOMER_BILLING',
-                label: 'Bản chốt tài chính (Thương mại)',
+                label: 'Đối soát Khách hàng (CUSTOMER_BILLING)',
                 count: snapshots.filter((s) => s.snapshotType === 'CUSTOMER_BILLING').length,
+              },
+              {
+                id: 'COMMERCIAL',
+                label: 'Tài chính Thương mại (COMMERCIAL)',
+                count: snapshots.filter((s) => s.snapshotType === 'COMMERCIAL').length,
               },
             ]}
             activeId={track}
@@ -283,7 +384,7 @@ const PeriodLockPage: React.FC = () => {
                 rowKey={(s) => s.snapshotId}
                 selectedKey={selected?.snapshotId}
                 onSelectRow={(s) => setSelectedId(s.snapshotId)}
-                sourceFooter="Bản đã chốt sổ được giữ cố định, mọi điều chỉnh sẽ tạo bản bổ sung mới"
+                sourceFooter="Bản LOCKED bất biến; mọi điều chỉnh sau chốt sổ tạo snapshot mới trỏ parent_snapshot_id"
               />
             </div>
 
@@ -293,7 +394,7 @@ const PeriodLockPage: React.FC = () => {
                   <Card>
                     <CardHeader
                       title={formatSnapshotName(selected)}
-                      subtitle={`Kỳ ${selected.periodCode} · Chốt đến ngày ${formatVnDate(selected.asOfDate)}`}
+                      subtitle={`${selected.snapshotId} · Kỳ ${selected.periodCode} · Chốt đến ${formatVnDate(selected.asOfDate)}`}
                       right={<L3StatusPill status={selected.snapshotStatus} />}
                     />
                     <CardBody className="space-y-4">
@@ -301,17 +402,30 @@ const PeriodLockPage: React.FC = () => {
                         label={TRACK_LABELS[selected.snapshotType]}
                         sublabel={
                           selected.parentSnapshotId
-                            ? 'Bản điều chỉnh sau khi đã chốt sổ'
-                            : 'Bản chốt gốc của kỳ'
+                            ? `Bản điều chỉnh từ ${selected.parentSnapshotId}`
+                            : `Phạm vi: ${getCustomerName(selected.customerId)}`
                         }
                         value={SNAPSHOT_STATUS_LABELS[selected.snapshotStatus] ?? selected.snapshotStatus}
                       />
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <ReadOnlyField label="Mã xác thực toàn vẹn" value={selected.hashDigest} mono />
+                        <ReadOnlyField label="Checksum SHA-256" value={selected.hashDigest} mono />
                         <ReadOnlyField
-                          label="Người chốt sổ"
-                          value={selected.lockedBy ? resolveUserName(selected.lockedBy) : 'Chưa chốt (Bản nháp)'}
+                          label="Người chốt sổ (ACT-12)"
+                          value={
+                            selected.lockedBy
+                              ? resolveUserName(selected.lockedBy)
+                              : 'Chưa chốt (Bản nháp)'
+                          }
+                        />
+                        <ReadOnlyField
+                          label="Người lập đề nghị"
+                          value={resolveUserName(selected.requestedBy)}
+                        />
+                        <ReadOnlyField
+                          label="Phiên bản quy tắc"
+                          value={selected.ruleVersionId ?? 'RV-V1'}
+                          mono
                         />
                       </div>
 
@@ -323,44 +437,74 @@ const PeriodLockPage: React.FC = () => {
 
                       <div className="space-y-2">
                         <p className="text-xs font-semibold text-[#475569] uppercase tracking-wide">
-                          Chi tiết chỉ tiêu đã chốt
+                          Chi tiết chỉ tiêu &amp; Truy vết nguồn
                         </p>
                         <div className="rounded-lg border border-[#E4EAF2] divide-y divide-[#E4EAF2]">
                           {selected.lines.map((line) => (
-                            <div key={line.lineId} className="p-3 flex items-start justify-between gap-3">
-                              <div className="min-w-0">
-                                <p className="text-[13px] font-semibold text-[#0F172A]">
-                                  {line.dimension}
-                                </p>
-                                <p className="text-[11px] text-[#64748B] mt-0.5">
-                                  Đối chiếu từ {line.sourceIds.length} chứng từ nguồn
-                                </p>
+                            <div key={line.lineId} className="p-3 space-y-1.5">
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                  <p className="text-[13px] font-semibold text-[#0F172A]">
+                                    {line.dimension}
+                                  </p>
+                                  <p className="text-[11px] font-mono text-[#64748B]">
+                                    {line.metricCode} · {line.sourceObjectType} ({line.sourceIds.length} nguồn)
+                                  </p>
+                                </div>
+                                <span className="text-[13px] font-bold text-[#1D5CE5] tabular-nums shrink-0">
+                                  {line.valueLabel}
+                                </span>
                               </div>
-                              <span className="text-[13px] font-bold text-[#1D5CE5] tabular-nums shrink-0">
-                                {line.valueLabel}
-                              </span>
+                              {line.sourceIds.length > 0 && (
+                                <p className="text-[11px] font-mono text-[#475569] bg-[#F8FAFC] rounded px-2 py-1 break-all">
+                                  IDs: {line.sourceIds.join(', ')}
+                                </p>
+                              )}
                             </div>
                           ))}
                         </div>
                       </div>
 
+                      {selectedAdjustments.length > 0 && (
+                        <div className="space-y-1.5">
+                          <p className="text-xs font-semibold text-[#475569]">Lịch sử điều chỉnh</p>
+                          {selectedAdjustments.map((sa) => (
+                            <div
+                              key={sa.snapshotAdjustmentId}
+                              className="rounded-lg border border-[#F4D58D] bg-[#FEF6E4]/40 px-3 py-2 text-xs"
+                            >
+                              <strong>{sa.snapshotAdjustmentId}</strong>: {sa.adjustmentReason} (Giá trị mới:{' '}
+                              {sa.adjustmentAmount})
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
                       <div className="pt-2 border-t border-[#E4EAF2] space-y-2">
                         {selected.snapshotStatus === 'DRAFT' ? (
                           isAct12 ? (
-                            <Button
-                              className="w-full"
-                              icon={<Lock className="w-4 h-4" />}
-                              onClick={() => handleLock(selected.snapshotId)}
-                            >
-                              Xác nhận chốt sổ chính thức
-                            </Button>
+                            isSameMakerForLock ? (
+                              <LockedButton
+                                label="Chặn tự khóa bản chốt của chính mình"
+                                reason="Maker-Checker bắt buộc người khóa (ACT-12) khác người lập bản chốt nháp."
+                              />
+                            ) : (
+                              <Button
+                                className="w-full"
+                                icon={<Lock className="w-4 h-4" />}
+                                onClick={() => handleLock(selected.snapshotId)}
+                                disabled={submitting}
+                              >
+                                {submitting ? 'Đang khóa kỳ...' : 'Khóa kỳ bất biến (LOCKED) & Phát INT-04'}
+                              </Button>
+                            )
                           ) : (
                             <LockedButton
-                              label="Xác nhận chốt sổ chính thức"
+                              label="Khóa kỳ bất biến (LOCKED)"
                               reason={
                                 currentRole.readOnly
                                   ? 'Tài khoản Kiểm tra độc lập chỉ có quyền xem.'
-                                  : 'Chỉ Trưởng dự án mới có quyền xác nhận chốt sổ chính thức.'
+                                  : 'Theo D10 & UC-22, chỉ Trưởng dự án (ACT-12) được khóa kỳ LOCKED.'
                               }
                             />
                           )
@@ -370,8 +514,9 @@ const PeriodLockPage: React.FC = () => {
                             className="w-full"
                             icon={<GitBranch className="w-4 h-4" />}
                             onClick={() => openAdjustmentModal(selected)}
+                            disabled={submitting}
                           >
-                            Lập bản điều chỉnh mới
+                            Lập bản điều chỉnh mới (trỏ parent_snapshot_id)
                           </Button>
                         ) : (
                           <LockedButton
@@ -379,7 +524,7 @@ const PeriodLockPage: React.FC = () => {
                             reason={
                               currentRole.readOnly
                                 ? 'Tài khoản Kiểm tra độc lập chỉ có quyền xem và tra cứu chuỗi đối soát bên dưới.'
-                                : 'Bản chốt sổ không thể sửa trực tiếp — chỉ Trưởng dự án được lập bản điều chỉnh mới.'
+                                : 'Bản chốt sổ bất biến — chỉ Trưởng dự án (ACT-12) được lập bản điều chỉnh mới.'
                             }
                           />
                         )}
@@ -387,11 +532,11 @@ const PeriodLockPage: React.FC = () => {
                     </CardBody>
                   </Card>
 
-                  {/* Reverse Traceability Chain */}
+                  {/* Reverse Traceability Chain (UC-29) */}
                   <Card>
                     <CardHeader
-                      title="Chuỗi đối soát & truy vết 5 bước"
-                      subtitle="Bản chốt sổ → Phê duyệt → Dữ liệu nguồn → Chứng từ lưu trữ → Nhật ký hệ thống"
+                      title="Chuỗi đối soát & truy vết 5 bước (UC-29)"
+                      subtitle="Bản chốt sổ → Phê duyệt → Dữ liệu nguồn → Chứng từ Workspace → Nhật ký hệ thống"
                       right={<FileSearch className="w-4 h-4 text-[#1D5CE5]" />}
                     />
                     <CardBody>
@@ -399,7 +544,7 @@ const PeriodLockPage: React.FC = () => {
                       <div className="mt-4 pt-3 border-t border-[#E4EAF2] flex items-center justify-between text-xs text-[#15803D] font-medium">
                         <span className="inline-flex items-center gap-1.5">
                           <ShieldCheck className="w-4 h-4" />
-                          Chuỗi đối soát 5 bước đầy đủ — sẵn sàng phục vụ kiểm tra độc lập
+                          Chuỗi đối soát 5 bước đầy đủ — sẵn sàng phục vụ ACT-13
                         </span>
                       </div>
                     </CardBody>
@@ -416,30 +561,43 @@ const PeriodLockPage: React.FC = () => {
         open={draftOpen}
         onClose={() => setDraftOpen(false)}
         title={`Lập bản chốt nháp — ${TRACK_LABELS[track]}`}
-        subtitle="Tạo bản nháp để kiểm tra số liệu trước khi Trưởng dự án xác nhận chốt sổ chính thức."
+        subtitle="Tạo bản nháp DRAFT để Trưởng dự án (ACT-12) kiểm tra chéo và khóa kỳ LOCKED."
         footer={
           <>
             <Button variant="secondary" onClick={() => setDraftOpen(false)}>
               Hủy
             </Button>
-            <Button onClick={handleCreateDraft}>Tạo bản chốt nháp</Button>
+            <Button onClick={handleCreateDraft} disabled={submitting}>
+              {submitting ? 'Đang tạo...' : 'Tạo bản chốt nháp'}
+            </Button>
           </>
         }
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <TextInput
-            label="Kỳ chốt sổ"
-            required
-            value={periodCode}
-            onChange={(e) => setPeriodCode(e.target.value)}
-            placeholder="Q2/2027"
-          />
-          <TextInput
-            label="Ngày chốt số liệu"
-            type="date"
-            required
-            value={asOfDate}
-            onChange={(e) => setAsOfDate(e.target.value)}
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <TextInput
+              label="Kỳ chốt sổ"
+              required
+              value={periodCode}
+              onChange={(e) => setPeriodCode(e.target.value)}
+              placeholder="Q2/2027"
+            />
+            <TextInput
+              label="Ngày chốt số liệu"
+              type="date"
+              required
+              value={asOfDate}
+              onChange={(e) => setAsOfDate(e.target.value)}
+            />
+          </div>
+          <SelectInput
+            label="Khách hàng (tùy chọn — dùng cho đối soát riêng từng khách hàng)"
+            value={draftCustomerId}
+            onChange={(e) => setDraftCustomerId(e.target.value)}
+            options={[
+              { value: '', label: 'Toàn hệ thống (Tất cả khách hàng)' },
+              ...customers.map((c) => ({ value: c.customerId, label: `${c.code} — ${c.name}` })),
+            ]}
           />
         </div>
       </Modal>
@@ -451,7 +609,7 @@ const PeriodLockPage: React.FC = () => {
         title="Lập bản điều chỉnh sau chốt sổ"
         subtitle={
           selected
-            ? `${formatSnapshotName(selected)} được giữ nguyên; hệ thống tạo thêm bản điều chỉnh mới liên kết với bản gốc.`
+            ? `${selected.snapshotId} được giữ nguyên bất biến; hệ thống tạo bản mới trỏ parent_snapshot_id.`
             : undefined
         }
         footer={
@@ -459,13 +617,15 @@ const PeriodLockPage: React.FC = () => {
             <Button variant="secondary" onClick={() => setAdjOpen(false)}>
               Hủy
             </Button>
-            <Button onClick={handleCreateAdjustment}>Phát hành bản điều chỉnh</Button>
+            <Button onClick={handleCreateAdjustment} disabled={submitting}>
+              {submitting ? 'Đang phát hành...' : 'Phát hành bản điều chỉnh'}
+            </Button>
           </>
         }
       >
         {selected && (
           <div className="space-y-3.5">
-            <ReadOnlyField label="Bản chốt gốc" value={formatSnapshotName(selected)} />
+            <ReadOnlyField label="Bản chốt gốc (parent_snapshot_id)" value={selected.snapshotId} mono />
             <SelectInput
               label="Chỉ tiêu cần điều chỉnh"
               value={adjMetricCode}
@@ -479,7 +639,7 @@ const PeriodLockPage: React.FC = () => {
               }}
               options={selected.lines.map((l) => ({
                 value: l.metricCode,
-                label: l.dimension,
+                label: `${l.metricCode} — ${l.dimension}`,
               }))}
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

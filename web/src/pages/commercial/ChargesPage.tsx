@@ -8,6 +8,8 @@ import {
   ShieldAlert,
   KeyRound,
   CheckCircle2,
+  FileSpreadsheet,
+  GitCompare,
 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import { PageHeader } from '../../components/layout';
@@ -33,24 +35,28 @@ import {
   type ToastMessage,
   type DataTableColumn,
 } from '../../components/ui';
-import type { Charge, ChargeDirection } from '../../types/domain';
+import type { Charge, ChargeAdjustment, ChargeDirection } from '../../types/domain';
 
 const FEE_TYPE_LABELS: Record<string, string> = {
-  START_FEE: 'Phí nhận việc',
-  BONUS_D30_K03A: 'Thưởng mốc 30 ngày',
+  START_FEE: 'Phí nhận việc (START)',
+  START: 'Phí nhận việc (START)',
+  BONUS_D30_K03A: 'Thưởng mốc 30 ngày (K03A)',
+  BONUS_D60_K03A: 'Thưởng mốc 60 ngày (K03A)',
+  BONUS_D90_K03A: 'Thưởng mốc 90 ngày (K03A)',
   PARTNER_SOURCE_FEE: 'Phí nguồn đối tác',
 };
 
 const MILESTONE_LABELS: Record<string, string> = {
-  D1: 'Nhận việc',
+  D1: 'Nhận việc (D1)',
   D30: 'Mốc 30 ngày',
   D60: 'Mốc 60 ngày',
   D90: 'Mốc 90 ngày',
 };
 
 const OBJECT_TYPE_LABELS: Record<string, string> = {
-  PLACEMENT: 'Hồ sơ đi làm',
-  REFERRAL: 'Giới thiệu nguồn',
+  PLACEMENT: 'Hồ sơ đi làm (PLACEMENT)',
+  PERSON_REFERRAL: 'Giới thiệu ứng viên (PERSON_REFERRAL)',
+  REFERRAL: 'Giới thiệu nguồn (REFERRAL)',
 };
 
 const formatVnDate = (iso?: string) => {
@@ -63,10 +69,15 @@ const ChargesPage: React.FC = () => {
   const {
     currentRole,
     charges,
+    chargeDocuments,
+    chargeAdjustments,
+    feeRules,
+    partnerTerms,
     persons,
     customers,
     partners,
     placements,
+    referrals,
     hubs,
     isHubVisible,
     createCharge,
@@ -81,13 +92,29 @@ const ChargesPage: React.FC = () => {
 
   // Create Charge Modal Form
   const [newDir, setNewDir] = useState<ChargeDirection>('RECEIVABLE_CUSTOMER');
-  const [newObjectType, setNewObjectType] = useState<'PLACEMENT' | 'REFERRAL'>('PLACEMENT');
+  const [newCounterpartyId, setNewCounterpartyId] = useState('');
+  const [newObjectType, setNewObjectType] = useState<'PLACEMENT' | 'PERSON_REFERRAL' | 'REFERRAL'>('PLACEMENT');
   const [newObjectRefId, setNewObjectRefId] = useState(placements[0]?.placementId ?? 'PLC-01');
-  const [newFeeType, setNewFeeType] = useState<'START_FEE' | 'BONUS_D30_K03A' | 'PARTNER_SOURCE_FEE'>('START_FEE');
+  const [newPersonId, setNewPersonId] = useState('');
+  const [newFeeType, setNewFeeType] = useState<Charge['feeType']>('START_FEE');
   const [newMilestone, setNewMilestone] = useState<'D1' | 'D30' | 'D60' | 'D90'>('D1');
+  const [newFeeRuleId, setNewFeeRuleId] = useState('');
+  const [newPartnerTermId, setNewPartnerTermId] = useState('');
   const [newAmount, setNewAmount] = useState('1800000');
 
+  const [docNumber, setDocNumber] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const visiblePlacements = useMemo(
+    () => placements.filter((p) => isHubVisible(p.hubId)),
+    [placements, isHubVisible]
+  );
+
+  const visiblePersons = useMemo(
+    () => persons.filter((p) => isHubVisible(p.hubId)),
+    [persons, isHubVisible]
+  );
 
   const visibleCharges = useMemo(() => {
     return charges
@@ -107,6 +134,21 @@ const ChargesPage: React.FC = () => {
 
   const selected = visibleCharges.find((c) => c.chargeId === selectedId) ?? visibleCharges[0] ?? null;
 
+  const selectedDocs = useMemo(
+    () => (selected ? chargeDocuments.filter((d) => d.chargeId === selected.chargeId) : []),
+    [chargeDocuments, selected]
+  );
+
+  const selectedAdjustments = useMemo(
+    () => (selected ? chargeAdjustments.filter((a) => a.chargeId === selected.chargeId) : []),
+    [chargeAdjustments, selected]
+  );
+
+  const visibleAdjustments = useMemo(() => {
+    const visibleIds = new Set(visibleCharges.map((c) => c.chargeId));
+    return chargeAdjustments.filter((a) => visibleIds.has(a.chargeId));
+  }, [chargeAdjustments, visibleCharges]);
+
   const receivableTotal = visibleCharges
     .filter((c) => c.direction === 'RECEIVABLE_CUSTOMER' && c.chargeStatus !== 'CANCELLED')
     .reduce((s, c) => s + c.amount, 0);
@@ -115,43 +157,122 @@ const ChargesPage: React.FC = () => {
     .reduce((s, c) => s + c.amount, 0);
   const onHoldCount = visibleCharges.filter((c) => c.chargeStatus === 'ON_HOLD').length;
 
-  const getPersonLabel = (personId: string) => {
+  const getPersonLabel = (personId?: string) => {
+    if (!personId) return 'Chưa gắn NLĐ';
     const p = persons.find((x) => x.personId === personId);
     return p ? p.fullName : personId;
   };
 
-  const handleCreateCharge = () => {
-    const pl = placements.find((p) => p.placementId === newObjectRefId) ?? placements[0];
-    const counterparty =
+  const canOperateCommercial =
+    !currentRole.readOnly && ['ACT-01', 'ACT-10', 'ACT-12', 'ACT-06'].includes(currentRole.roleId);
+  const canUpdateStatus =
+    !currentRole.readOnly && ['ACT-01', 'ACT-10', 'ACT-12'].includes(currentRole.roleId);
+
+  const handleCreateCharge = async () => {
+    const refId = newObjectRefId.trim();
+    const isPlacement = newObjectType === 'PLACEMENT';
+    const pl = isPlacement
+      ? placements.find((p) => p.placementId === refId) ??
+        visiblePlacements[0] ??
+        placements[0]
+      : undefined;
+
+    const matchedReferral = !isPlacement
+      ? referrals.find(
+          (r) =>
+            r.referralId === refId ||
+            `${r.personId}-${r.requisitionId}` === refId
+        ) ??
+        (newDir === 'PAYABLE_PARTNER' && newCounterpartyId
+          ? referrals.find(
+              (r) => r.partnerId === newCounterpartyId && isHubVisible(r.hubId ?? '')
+            ) ?? referrals.find((r) => r.partnerId === newCounterpartyId)
+          : undefined)
+      : undefined;
+
+    const resolvedPersonId = isPlacement
+      ? pl?.personId ?? persons[0]?.personId ?? ''
+      : newPersonId || matchedReferral?.personId || '';
+
+    const resolvedPlacementId = isPlacement ? pl?.placementId : undefined;
+    const resolvedObjectRefId = isPlacement
+      ? refId || pl?.placementId || 'PLC-01'
+      : refId || matchedReferral?.referralId || '';
+
+    if (!resolvedObjectRefId) {
+      setToast({ ok: false, text: 'Vui lòng nhập mã hồ sơ liên quan (object_ref_id).' });
+      return;
+    }
+
+    const cust =
+      customers.find((c) => c.customerId === (newCounterpartyId || pl?.customerId)) ??
+      customers.find((c) => isHubVisible(c.hubId)) ??
+      customers[0];
+    const partner =
+      partners.find((p) => p.partnerId === (newCounterpartyId || matchedReferral?.partnerId)) ??
+      partners[0];
+
+    const counterpartyId =
       newDir === 'RECEIVABLE_CUSTOMER'
-        ? customers.find((c) => c.customerId === (pl?.customerId ?? 'KH-01'))
-        : partners[0];
-    const res = createCharge({
-      direction: newDir,
-      counterpartyId:
-        newDir === 'RECEIVABLE_CUSTOMER'
-          ? (counterparty as typeof customers[number])?.customerId ?? 'KH-01'
-          : (counterparty as typeof partners[number])?.partnerId ?? 'DT-A',
-      counterpartyName: counterparty?.name ?? 'Đối tác / Khách hàng',
-      hubId: pl?.hubId ?? 'HUB-DHP',
-      personId: pl?.personId ?? 'PER-01',
-      placementId: pl?.placementId,
-      objectType: newObjectType,
-      objectRefId: newObjectRefId.trim(),
-      feeType: newFeeType,
-      milestone: newMilestone,
-      amount: Number(newAmount) || 0,
-    });
-    setToast({ ok: res.ok, text: res.message });
-    if (res.ok && res.data) {
-      setSelectedId(res.data.chargeId);
-      setModalOpen(false);
+        ? cust?.customerId ?? 'KH-01'
+        : partner?.partnerId ?? 'DT-A';
+    const counterpartyName =
+      newDir === 'RECEIVABLE_CUSTOMER'
+        ? cust?.name ?? 'Khách hàng'
+        : partner?.name ?? 'Đối tác';
+
+    const selectedPerson = resolvedPersonId
+      ? persons.find((p) => p.personId === resolvedPersonId)
+      : undefined;
+    const resolvedHubId = isPlacement
+      ? pl?.hubId ?? cust?.hubId ?? 'HUB-DHP'
+      : matchedReferral?.hubId ??
+        selectedPerson?.hubId ??
+        (newDir === 'RECEIVABLE_CUSTOMER' ? cust?.hubId : partner?.hubIds[0]) ??
+        hubs.find((h) => isHubVisible(h.hubId))?.hubId ??
+        hubs[0]?.hubId ??
+        'HUB-DHP';
+
+    setSubmitting(true);
+    try {
+      const res = await createCharge({
+        direction: newDir,
+        counterpartyId,
+        counterpartyName,
+        hubId: resolvedHubId,
+        personId: (resolvedPersonId || null) as unknown as string,
+        placementId: resolvedPlacementId,
+        objectType: newObjectType,
+        objectRefId: resolvedObjectRefId,
+        feeType: newFeeType,
+        milestone: newMilestone,
+        amount: Number(newAmount) || 0,
+        feeRuleId: newFeeRuleId || undefined,
+        partnerTermId: newPartnerTermId || undefined,
+      });
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok && res.data) {
+        setSelectedId(res.data.chargeId);
+        setModalOpen(false);
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleStatusChange = (chargeId: string, nextStatus: Charge['chargeStatus']) => {
-    const res = updateChargeStatus(chargeId, nextStatus);
-    setToast({ ok: res.ok, text: res.message });
+  const handleStatusChange = async (chargeId: string, nextStatus: Charge['chargeStatus']) => {
+    setSubmitting(true);
+    try {
+      const res = await updateChargeStatus(
+        chargeId,
+        nextStatus,
+        docNumber.trim() || undefined
+      );
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok) setDocNumber('');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const columns: DataTableColumn<Charge>[] = [
@@ -208,21 +329,68 @@ const ChargesPage: React.FC = () => {
     },
   ];
 
+  const adjustmentColumns: DataTableColumn<ChargeAdjustment>[] = [
+    {
+      key: 'adjId',
+      header: 'Mã điều chỉnh & Khoản phí',
+      render: (a) => (
+        <div>
+          <p className="font-semibold text-[#0F172A] font-mono text-xs">{a.adjustmentId}</p>
+          <p className="text-xs text-[#64748B]">Phí gốc: {a.chargeId}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'type',
+      header: 'Loại điều chỉnh',
+      render: (a) => <StatusPill label={a.adjustmentType} tone="warning" />,
+    },
+    {
+      key: 'reason',
+      header: 'Lý do',
+      render: (a) => <span className="text-xs text-[#475569]">{a.reason}</span>,
+    },
+    {
+      key: 'amt',
+      header: 'Số tiền điều chỉnh',
+      align: 'right',
+      render: (a) => (
+        <span className="font-bold tabular-nums text-[#C92A3E]">
+          {a.adjustmentAmount.toLocaleString('vi-VN')} đ
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Trạng thái',
+      render: (a) => <L3StatusPill status={a.status} />,
+    },
+  ];
+
   const previewKey = `${newObjectType}:${newObjectRefId}:${newFeeType}:${newMilestone}`;
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Khoản phí, Hóa đơn & Tạm giữ"
-        subtitle="Theo dõi khoản phải thu khách hàng, phải trả đối tác và tự động chặn tạo trùng khoản phí."
-        badge={{ label: 'Chống trùng tự động', tone: 'info' }}
+        title="Khoản phí, Hóa đơn & Tạm giữ (UC-20)"
+        subtitle="Theo dõi khoản phải thu khách hàng (INVOICED), phải trả đối tác (PAYMENT_ORDERED), tự động chống trùng entitlement_key (A02-5) và xử lý REPLACE / hoàn phí."
+        badge={{ label: 'Chống trùng A02-5 · ERD-06/09', tone: 'info' }}
         actions={
-          currentRole.readOnly ? (
-            <StatusPill label="Chế độ chỉ đọc" tone="neutral" />
-          ) : (
-            <Button icon={<Plus className="w-4 h-4" />} onClick={() => setModalOpen(true)}>
+          canOperateCommercial ? (
+            <Button
+              icon={<Plus className="w-4 h-4" />}
+              onClick={() => {
+                setNewObjectType('PLACEMENT');
+                setNewObjectRefId(visiblePlacements[0]?.placementId ?? 'PLC-01');
+                setNewPersonId('');
+                setModalOpen(true);
+              }}
+              disabled={submitting}
+            >
               Tạo khoản phí mới
             </Button>
+          ) : (
+            <StatusPill label="Chế độ chỉ đọc" tone="neutral" />
           )
         }
       />
@@ -243,17 +411,17 @@ const ChargesPage: React.FC = () => {
           variant="neutral"
         />
         <KpiCard
-          label="Đang tạm giữ"
+          label="Đang tạm giữ (ON_HOLD)"
           value={onHoldCount}
           unit="khoản"
           icon={<PauseCircle className="w-4 h-4" />}
           variant="warning"
         />
         <KpiCard
-          label="Chênh lệch ròng dự kiến"
-          value={(receivableTotal - payableTotal).toLocaleString('vi-VN')}
-          unit="đ"
-          icon={<Wallet className="w-4 h-4" />}
+          label="Điều chỉnh phí"
+          value={visibleAdjustments.length}
+          unit="phiếu"
+          icon={<GitCompare className="w-4 h-4" />}
           variant="neutral"
         />
       </div>
@@ -261,7 +429,7 @@ const ChargesPage: React.FC = () => {
       <FilterBar
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Tìm tên khách hàng, đối tác, mã khoản phí..."
+        searchPlaceholder="Tìm tên khách hàng, đối tác, mã khoản phí, entitlement_key..."
       >
         <div className="w-full sm:w-48">
           <SelectInput
@@ -282,25 +450,43 @@ const ChargesPage: React.FC = () => {
               { value: 'ALL', label: 'Tất cả trạng thái' },
               { value: 'DRAFT', label: 'Bản nháp' },
               { value: 'ON_HOLD', label: 'Đang tạm giữ' },
+              { value: 'DOCUMENT_REVIEW', label: 'Kiểm tra chứng từ' },
               { value: 'APPROVED', label: 'Đã phê duyệt' },
               { value: 'INVOICED', label: 'Đã xuất hóa đơn' },
               { value: 'PAYMENT_ORDERED', label: 'Đã lập lệnh chi' },
               { value: 'SETTLED', label: 'Đã thanh toán' },
+              { value: 'CANCELLED', label: 'Đã hủy / Bị thay thế' },
             ]}
           />
         </div>
       </FilterBar>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-7">
+        <div className="lg:col-span-7 space-y-5">
           <DataTable
             columns={columns}
             data={visibleCharges}
             rowKey={(c) => c.chargeId}
             selectedKey={selected?.chargeId}
             onSelectRow={(c) => setSelectedId(c.chargeId)}
-            sourceFooter="Hệ thống tự động chặn tạo trùng khoản phí theo hồ sơ, loại phí và mốc tính phí"
+            sourceFooter="Hệ thống chặn tạo trùng theo entitlement_key (object_type:object_ref_id:fee_type:milestone) + direction"
           />
+
+          <Card>
+            <CardHeader
+              title="Danh sách điều chỉnh phí (charge_adjustments)"
+              subtitle="Hoàn phí bảo hành (WARRANTY_REFUND), cấn trừ REPLACE (REPLACE_OFFSET) và sửa sau hóa đơn (POST_INVOICE_CORRECTION)"
+              right={<FileSpreadsheet className="w-4 h-4 text-[#1D5CE5]" />}
+            />
+            <CardBody className="p-0">
+              <DataTable
+                columns={adjustmentColumns}
+                data={visibleAdjustments}
+                rowKey={(a) => a.adjustmentId}
+                sourceFooter="Bảng charge_adjustments — Tự động phát sinh từ UC-16, UC-17 và quy tắc REPLACE"
+              />
+            </CardBody>
+          </Card>
         </div>
 
         <div className="lg:col-span-5 space-y-4">
@@ -331,13 +517,19 @@ const ChargesPage: React.FC = () => {
                   </Callout>
                 )}
 
+                {selected.supersededByChargeId && (
+                  <Callout tone="info" title="Đã bị thay thế bởi quy tắc REPLACE (ERD-09)">
+                    Khoản phí này đã được thay thế bởi <strong>{selected.supersededByChargeId}</strong>.
+                  </Callout>
+                )}
+
                 <div className="rounded-lg bg-[#F8FAFC] border border-[#E4EAF2] p-3 space-y-2">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
                     <KeyRound className="w-3.5 h-3.5 text-[#1D5CE5]" />
-                    Mã chống trùng khoản phí
+                    Khóa chống trùng (entitlement_key — A02-5)
                   </div>
-                  <p className="text-xs text-[#1D5CE5]">
-                    Đã kiểm tra chống trùng tự động
+                  <p className="text-xs font-mono text-[#1D5CE5] break-all">
+                    {selected.entitlementKey}
                   </p>
                   <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] text-[#64748B]">
                     <span>
@@ -347,10 +539,10 @@ const ChargesPage: React.FC = () => {
                       Mã hồ sơ: <strong>{selected.objectRefId}</strong>
                     </span>
                     <span>
-                      Loại phí: <strong>{FEE_TYPE_LABELS[selected.feeType] ?? selected.feeType}</strong>
+                      Loại phí: <strong>{selected.feeType}</strong>
                     </span>
                     <span>
-                      Mốc tính: <strong>{MILESTONE_LABELS[selected.milestone] ?? selected.milestone}</strong>
+                      Mốc tính: <strong>{selected.milestone}</strong>
                     </span>
                   </div>
                 </div>
@@ -366,63 +558,126 @@ const ChargesPage: React.FC = () => {
                   />
                 </div>
 
-                <div className="pt-2 border-t border-[#E4EAF2] space-y-2">
+                {selectedDocs.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold text-[#475569]">Chứng từ phát hành (charge_documents)</p>
+                    {selectedDocs.map((d) => (
+                      <div
+                        key={d.documentId}
+                        className="rounded-lg border border-[#E4EAF2] px-3 py-2 text-xs flex justify-between items-center"
+                      >
+                        <span>
+                          <strong>{d.documentType}</strong> · {d.documentNumber}
+                        </span>
+                        <L3StatusPill status={d.documentStatus} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {selectedAdjustments.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold text-[#475569]">Điều chỉnh liên quan</p>
+                    {selectedAdjustments.map((adj) => (
+                      <div
+                        key={adj.adjustmentId}
+                        className="rounded-lg border border-[#FECDD3] bg-[#FEECEE]/40 px-3 py-2 text-xs flex justify-between items-center"
+                      >
+                        <span>
+                          <strong>{adj.adjustmentType}</strong>: {adj.reason}
+                        </span>
+                        <span className="font-bold text-[#C92A3E] tabular-nums">
+                          {adj.adjustmentAmount.toLocaleString('vi-VN')} đ
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-[#E4EAF2] space-y-2.5">
                   <p className="text-xs font-semibold text-[#475569]">
-                    Cập nhật trạng thái chứng từ
+                    Cập nhật trạng thái chứng từ (ERD-06)
                   </p>
-                  {currentRole.readOnly ? (
+                  {!canUpdateStatus ? (
                     <LockedButton
                       label="Thao tác chứng từ"
-                      reason="Tài khoản Kiểm tra độc lập chỉ có quyền xem."
+                      reason={
+                        currentRole.readOnly
+                          ? 'Tài khoản Kiểm tra độc lập chỉ có quyền xem.'
+                          : 'Chỉ BD (ACT-01), Tài chính (ACT-10) hoặc Trưởng dự án (ACT-12) được cập nhật trạng thái phí.'
+                      }
                     />
                   ) : selected.chargeStatus === 'ON_HOLD' ? (
                     <LockedButton
                       label="Xuất hóa đơn / Lập lệnh chi"
-                      reason="Khoản phí đang tạm giữ do tranh chấp nguồn. Cần giải quyết xong trước khi tiếp tục."
+                      reason="Khoản phí đang tạm giữ do tranh chấp nguồn. Cần phân xử xong trước khi tiếp tục."
                     />
                   ) : (
-                    <div className="flex flex-wrap gap-2">
-                      {selected.chargeStatus === 'DRAFT' && (
-                        <Button
-                          size="sm"
-                          onClick={() => handleStatusChange(selected.chargeId, 'APPROVED')}
-                        >
-                          Duyệt chứng từ
-                        </Button>
-                      )}
-                      {selected.direction === 'RECEIVABLE_CUSTOMER' ? (
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          icon={<CheckCircle2 className="w-3.5 h-3.5" />}
-                          disabled={selected.chargeStatus === 'INVOICED' || selected.chargeStatus === 'SETTLED'}
-                          onClick={() => handleStatusChange(selected.chargeId, 'INVOICED')}
-                        >
-                          Xuất hóa đơn
-                        </Button>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          icon={<CheckCircle2 className="w-3.5 h-3.5" />}
-                          disabled={
-                            selected.chargeStatus === 'PAYMENT_ORDERED' ||
-                            selected.chargeStatus === 'SETTLED'
-                          }
-                          onClick={() => handleStatusChange(selected.chargeId, 'PAYMENT_ORDERED')}
-                        >
-                          Lập lệnh chi
-                        </Button>
-                      )}
-                      {selected.chargeStatus !== 'SETTLED' && selected.chargeStatus !== 'CANCELLED' && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => handleStatusChange(selected.chargeId, 'SETTLED')}
-                        >
-                          Đánh dấu đã thanh toán
-                        </Button>
-                      )}
+                    <div className="space-y-2">
+                      <TextInput
+                        label="Số chứng từ / Hóa đơn / Lệnh chi (tùy chọn)"
+                        value={docNumber}
+                        onChange={(e) => setDocNumber(e.target.value)}
+                        placeholder={
+                          selected.direction === 'RECEIVABLE_CUSTOMER'
+                            ? 'VD: INV-2027-001'
+                            : 'VD: UNC-2027-001'
+                        }
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        {(selected.chargeStatus === 'DRAFT' ||
+                          selected.chargeStatus === 'DOCUMENT_REVIEW') && (
+                          <Button
+                            size="sm"
+                            disabled={submitting}
+                            onClick={() => handleStatusChange(selected.chargeId, 'APPROVED')}
+                          >
+                            Duyệt chứng từ
+                          </Button>
+                        )}
+                        {selected.direction === 'RECEIVABLE_CUSTOMER' ? (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                            disabled={
+                              submitting ||
+                              selected.chargeStatus === 'INVOICED' ||
+                              selected.chargeStatus === 'SETTLED' ||
+                              selected.chargeStatus === 'CANCELLED'
+                            }
+                            onClick={() => handleStatusChange(selected.chargeId, 'INVOICED')}
+                          >
+                            Xuất hóa đơn (INVOICED)
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                            disabled={
+                              submitting ||
+                              selected.chargeStatus === 'PAYMENT_ORDERED' ||
+                              selected.chargeStatus === 'SETTLED' ||
+                              selected.chargeStatus === 'CANCELLED'
+                            }
+                            onClick={() => handleStatusChange(selected.chargeId, 'PAYMENT_ORDERED')}
+                          >
+                            Lập lệnh chi (PAYMENT_ORDERED)
+                          </Button>
+                        )}
+                        {selected.chargeStatus !== 'SETTLED' &&
+                          selected.chargeStatus !== 'CANCELLED' && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={submitting}
+                              onClick={() => handleStatusChange(selected.chargeId, 'SETTLED')}
+                            >
+                              Đã thanh toán
+                            </Button>
+                          )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -435,14 +690,17 @@ const ChargesPage: React.FC = () => {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title="Tạo khoản phí mới"
-        subtitle="Nếu đề nghị thu phí cho hồ sơ và mốc này đã tồn tại, hệ thống sẽ tự động chặn trùng."
+        title="Tạo khoản phí mới (UC-20)"
+        subtitle="Nếu đề nghị phí có cùng entitlement_key + direction đã tồn tại, hệ thống sẽ chặn trùng. Nếu chọn Quy tắc phí REPLACE tại D60/D90, phí D30 cũ sẽ tự động bị thay thế."
+        size="lg"
         footer={
           <>
             <Button variant="secondary" onClick={() => setModalOpen(false)}>
               Hủy
             </Button>
-            <Button onClick={handleCreateCharge}>Tạo khoản phí</Button>
+            <Button onClick={handleCreateCharge} disabled={submitting}>
+              {submitting ? 'Đang tạo...' : 'Tạo khoản phí'}
+            </Button>
           </>
         }
       >
@@ -451,39 +709,88 @@ const ChargesPage: React.FC = () => {
             <SelectInput
               label="Loại công nợ"
               value={newDir}
-              onChange={(e) => setNewDir(e.target.value as ChargeDirection)}
+              onChange={(e) => {
+                const dir = e.target.value as ChargeDirection;
+                setNewDir(dir);
+                setNewCounterpartyId('');
+              }}
               options={[
                 { value: 'RECEIVABLE_CUSTOMER', label: 'Phải thu khách hàng' },
                 { value: 'PAYABLE_PARTNER', label: 'Phải trả đối tác' },
               ]}
             />
             <SelectInput
-              label="Nguồn phát sinh"
+              label={newDir === 'RECEIVABLE_CUSTOMER' ? 'Khách hàng' : 'Đối tác VMS'}
+              value={newCounterpartyId}
+              onChange={(e) => setNewCounterpartyId(e.target.value)}
+              options={
+                newDir === 'RECEIVABLE_CUSTOMER'
+                  ? [
+                      {
+                        value: '',
+                        label:
+                          newObjectType === 'PLACEMENT'
+                            ? 'Tự lấy theo Placement'
+                            : 'Mặc định khách hàng đầu',
+                      },
+                      ...customers.map((c) => ({ value: c.customerId, label: c.name })),
+                    ]
+                  : [
+                      { value: '', label: 'Mặc định đối tác đầu' },
+                      ...partners.map((p) => ({ value: p.partnerId, label: `${p.code} — ${p.name}` })),
+                    ]
+              }
+            />
+            <SelectInput
+              label="Nguồn phát sinh (object_type)"
               value={newObjectType}
-              onChange={(e) => setNewObjectType(e.target.value as 'PLACEMENT' | 'REFERRAL')}
+              onChange={(e) => {
+                const nextType = e.target.value as 'PLACEMENT' | 'PERSON_REFERRAL' | 'REFERRAL';
+                setNewObjectType(nextType);
+                if (nextType === 'PLACEMENT') {
+                  setNewObjectRefId(visiblePlacements[0]?.placementId ?? 'PLC-01');
+                  setNewPersonId('');
+                } else if (placements.some((p) => p.placementId === newObjectRefId)) {
+                  setNewObjectRefId(referrals[0]?.referralId ?? '');
+                  setNewPersonId('');
+                }
+              }}
               options={[
-                { value: 'PLACEMENT', label: 'Hồ sơ đi làm' },
-                { value: 'REFERRAL', label: 'Giới thiệu nguồn' },
+                { value: 'PLACEMENT', label: 'PLACEMENT (Hồ sơ đi làm)' },
+                { value: 'PERSON_REFERRAL', label: 'PERSON_REFERRAL' },
+                { value: 'REFERRAL', label: 'REFERRAL (Giới thiệu nguồn)' },
               ]}
             />
             <TextInput
-              label="Mã hồ sơ liên quan"
+              label="Mã hồ sơ liên quan (object_ref_id)"
               value={newObjectRefId}
               onChange={(e) => setNewObjectRefId(e.target.value)}
-              placeholder="PLC-01"
+              placeholder={newObjectType === 'PLACEMENT' ? 'PLC-01' : 'REF-01'}
             />
+            {newObjectType !== 'PLACEMENT' && (
+              <SelectInput
+                label="Người lao động (tùy chọn / khớp Referral)"
+                value={newPersonId}
+                onChange={(e) => setNewPersonId(e.target.value)}
+                options={[
+                  { value: '', label: 'Tự khớp theo Referral (hoặc để trống)' },
+                  ...visiblePersons.map((p) => ({
+                    value: p.personId,
+                    label: `${p.code} — ${p.fullName}`,
+                  })),
+                ]}
+              />
+            )}
             <SelectInput
               label="Loại phí"
               value={newFeeType}
-              onChange={(e) =>
-                setNewFeeType(
-                  e.target.value as 'START_FEE' | 'BONUS_D30_K03A' | 'PARTNER_SOURCE_FEE'
-                )
-              }
+              onChange={(e) => setNewFeeType(e.target.value as Charge['feeType'])}
               options={[
-                { value: 'START_FEE', label: 'Phí nhận việc' },
-                { value: 'BONUS_D30_K03A', label: 'Thưởng mốc 30 ngày' },
-                { value: 'PARTNER_SOURCE_FEE', label: 'Phí nguồn đối tác' },
+                { value: 'START_FEE', label: 'START_FEE (Phí nhận việc)' },
+                { value: 'BONUS_D30_K03A', label: 'BONUS_D30_K03A (Thưởng D30)' },
+                { value: 'BONUS_D60_K03A', label: 'BONUS_D60_K03A (Thưởng D60)' },
+                { value: 'BONUS_D90_K03A', label: 'BONUS_D90_K03A (Thưởng D90)' },
+                { value: 'PARTNER_SOURCE_FEE', label: 'PARTNER_SOURCE_FEE (Phí đối tác)' },
               ]}
             />
             <SelectInput
@@ -491,10 +798,34 @@ const ChargesPage: React.FC = () => {
               value={newMilestone}
               onChange={(e) => setNewMilestone(e.target.value as 'D1' | 'D30' | 'D60' | 'D90')}
               options={[
-                { value: 'D1', label: 'Nhận việc' },
-                { value: 'D30', label: 'Mốc 30 ngày' },
-                { value: 'D60', label: 'Mốc 60 ngày' },
-                { value: 'D90', label: 'Mốc 90 ngày' },
+                { value: 'D1', label: 'D1 (Nhận việc)' },
+                { value: 'D30', label: 'D30 (Mốc 30 ngày)' },
+                { value: 'D60', label: 'D60 (Mốc 60 ngày)' },
+                { value: 'D90', label: 'D90 (Mốc 90 ngày)' },
+              ]}
+            />
+            <SelectInput
+              label="Quy tắc phí áp dụng (fee_rule_id)"
+              value={newFeeRuleId}
+              onChange={(e) => setNewFeeRuleId(e.target.value)}
+              options={[
+                { value: '', label: 'Không chọn quy tắc cụ thể' },
+                ...feeRules.map((fr) => ({
+                  value: fr.feeRuleId,
+                  label: `${fr.feeRuleId} (${fr.feeType} · ${fr.stackingMode} · ${fr.status})`,
+                })),
+              ]}
+            />
+            <SelectInput
+              label="Điều khoản đối tác (partner_term_id)"
+              value={newPartnerTermId}
+              onChange={(e) => setNewPartnerTermId(e.target.value)}
+              options={[
+                { value: '', label: 'Không chọn' },
+                ...partnerTerms.map((pt) => ({
+                  value: pt.partnerTermId,
+                  label: `${pt.partnerTermId} (${pt.partnerId} · ${pt.feeRate.toLocaleString('vi-VN')}đ)`,
+                })),
               ]}
             />
             <TextInput
@@ -505,7 +836,7 @@ const ChargesPage: React.FC = () => {
             />
           </div>
 
-          <ReadOnlyField label="Mã chống trùng tự động" value={previewKey} mono />
+          <ReadOnlyField label="Mã chống trùng tự động (entitlement_key)" value={previewKey} mono />
         </div>
       </Modal>
 
