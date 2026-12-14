@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Search,
   MapPin,
@@ -9,6 +9,9 @@ import {
   Building2,
   Copy,
   RefreshCw,
+  Upload,
+  AlertTriangle,
+  Globe,
 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import {
@@ -19,7 +22,6 @@ import {
   Button,
   TextInput,
   SelectInput,
-  EvidenceDropzone,
   Callout,
   HighlightMetricBar,
   ToastBanner,
@@ -32,29 +34,53 @@ const formatDateVn = (iso?: string): string => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 };
 
+const ALLOWED_CV_EXTS = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'];
+const MAX_CV_BYTES = 5 * 1024 * 1024;
+const EICAR_SIG = 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE';
+
 export const CareersPortalPage: React.FC = () => {
-  const { locale, webPublications, hubs, submitPublicApplication } = useNevantaStore();
+  const { locale, setLocale, webPublications, webContents, hubs, submitPublicApplication } =
+    useNevantaStore();
   const isVi = locale === 'vi';
 
+  const todayStr = new Date().toISOString().slice(0, 10);
   const publishedJobs = useMemo(
-    () => webPublications.filter((p) => p.publicationStatus === 'PUBLISHED'),
-    [webPublications]
+    () =>
+      webPublications.filter(
+        (p) =>
+          p.publicationStatus === 'PUBLISHED' && (!p.expiresAt || p.expiresAt >= todayStr)
+      ),
+    [webPublications, todayStr]
+  );
+
+  const publishedStaticContents = useMemo(
+    () => webContents.filter((c) => c.status === 'PUBLISHED' && c.locale === locale),
+    [webContents, locale]
   );
 
   const [search, setSearch] = useState('');
   const [hubFilter, setHubFilter] = useState('ALL');
-  const [selectedId, setSelectedId] = useState<string>(publishedJobs[0]?.publicationId ?? '');
+  const [selectedId, setSelectedId] = useState<string>('');
+  const [busy, setBusy] = useState(false);
 
   // Application form state (UC-05)
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [cccdLast4, setCccdLast4] = useState('');
   const [area, setArea] = useState('Hải Phòng');
-  const [cvFileName, setCvFileName] = useState<string | undefined>(undefined);
+  const [fileMeta, setFileMeta] = useState<{
+    fileName?: string;
+    sizeBytes?: number;
+    sampleText?: string;
+  }>({});
+  const [fileError, setFileError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [consentGranted, setConsentGranted] = useState(false);
   const [customIdemKey, setCustomIdemKey] = useState('');
   const [receipt, setReceipt] = useState<{
     receiptId: string;
+    submissionId: string;
     correlationId: string;
     duplicate: boolean;
     jobTitle: string;
@@ -86,7 +112,58 @@ export const CareersPortalPage: React.FC = () => {
     return `idem-${selectedJob.publicationId}-${digits}`;
   }, [customIdemKey, phone, selectedJob]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const validateFileClient = (meta: {
+    fileName?: string;
+    sizeBytes?: number;
+    sampleText?: string;
+  }): string | null => {
+    if (!meta.fileName) return null;
+    const ext = meta.fileName.split('.').pop()?.toLowerCase() ?? '';
+    if (!ALLOWED_CV_EXTS.includes(ext)) {
+      return isVi
+        ? `Định dạng .${ext || '?'} không được hỗ trợ (chỉ nhận PDF, DOC, DOCX, JPG, PNG).`
+        : `File extension .${ext || '?'} is not supported (PDF, DOC, DOCX, JPG, PNG only).`;
+    }
+    if ((meta.sizeBytes ?? 0) > MAX_CV_BYTES) {
+      return isVi
+        ? 'Dung lượng tệp vượt quá giới hạn tối đa 5MB.'
+        : 'File size exceeds the 5MB limit.';
+    }
+    if (
+      (meta.sampleText ?? '').toUpperCase().includes(EICAR_SIG) ||
+      meta.fileName.toLowerCase().includes('eicar')
+    ) {
+      return isVi
+        ? 'Phát hiện chữ ký mã độc thử nghiệm (EICAR) — từ chối tiếp nhận tệp.'
+        : 'EICAR test malware signature detected — file rejected.';
+    }
+    return null;
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    let sampleText = '';
+    try {
+      const slice = file.slice(0, 4096);
+      sampleText = await slice.text();
+    } catch {
+      sampleText = '';
+    }
+    const nextMeta = {
+      fileName: file.name,
+      sizeBytes: file.size,
+      sampleText,
+    };
+    const err = validateFileClient(nextMeta);
+    setFileMeta(nextMeta);
+    setFileError(err);
+    if (err) {
+      setToast({ ok: false, text: err });
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedJob) return;
     if (!fullName.trim() || !phone.trim()) {
@@ -99,23 +176,39 @@ export const CareersPortalPage: React.FC = () => {
       return;
     }
 
-    const res = submitPublicApplication({
-      publicationId: selectedJob.publicationId,
-      fullName,
-      phone,
-      consentGranted,
-      idempotencyKey: customIdemKey.trim() || undefined,
-    });
+    const err = validateFileClient(fileMeta);
+    if (err) {
+      setFileError(err);
+      setToast({ ok: false, text: err });
+      return;
+    }
 
-    setToast({ ok: res.ok, text: res.message });
-    if (res.ok && res.data) {
-      setReceipt({
-        receiptId: res.data.receiptId,
-        correlationId: `CORR-${res.data.receiptId.slice(-6)}`,
-        duplicate: res.data.duplicate,
-        jobTitle: isVi ? selectedJob.titleVi : selectedJob.titleEn,
-        submittedAt: new Date().toLocaleString('vi-VN'),
+    setBusy(true);
+    try {
+      const res = await submitPublicApplication({
+        publicationId: selectedJob.publicationId,
+        fullName: fullName.trim(),
+        phone: phone.trim(),
+        consentGranted,
+        idempotencyKey: customIdemKey.trim() || undefined,
+        locale,
+        noticeVersion: 'I18-v1.0',
+        fileMeta: fileMeta.fileName ? fileMeta : undefined,
       });
+
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok && res.data) {
+        setReceipt({
+          receiptId: res.data.receiptId,
+          submissionId: res.data.submissionId,
+          correlationId: res.data.correlationId || res.data.receiptId,
+          duplicate: res.data.duplicate,
+          jobTitle: isVi ? selectedJob.titleVi : selectedJob.titleEn,
+          submittedAt: new Date().toLocaleString(isVi ? 'vi-VN' : 'en-US'),
+        });
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -123,7 +216,9 @@ export const CareersPortalPage: React.FC = () => {
     setFullName('');
     setPhone('');
     setCccdLast4('');
-    setCvFileName(undefined);
+    setFileMeta({});
+    setFileError(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
     setConsentGranted(false);
     setCustomIdemKey('');
     setReceipt(null);
@@ -137,13 +232,25 @@ export const CareersPortalPage: React.FC = () => {
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <StatusPill
-                label={isVi ? 'Không yêu cầu đăng nhập (A07-2)' : 'No Candidate Login Required (A07-2)'}
+                label={
+                  isVi
+                    ? 'Không yêu cầu đăng nhập (A07-2)'
+                    : 'No Candidate Login Required (A07-2)'
+                }
                 tone="info"
               />
               <StatusPill
                 label={isVi ? 'Chuẩn bảo vệ dữ liệu I18' : 'I18 Data Protection'}
                 tone="success"
               />
+              <button
+                type="button"
+                onClick={() => setLocale(isVi ? 'en' : 'vi')}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white border border-[#CBD5E1] text-[#1D5CE5] hover:bg-[#F8FAFC] cursor-pointer"
+              >
+                <Globe className="w-3 h-3" />
+                {isVi ? 'Switch to English' : 'Chuyển Tiếng Việt'}
+              </button>
             </div>
             <h1 className="text-2xl font-bold tracking-[-0.02em] text-[#0F172A]">
               {isVi ? 'Cơ hội việc làm tại NEVANTA' : 'Career Opportunities at NEVANTA'}
@@ -190,6 +297,23 @@ export const CareersPortalPage: React.FC = () => {
           />
         </div>
       </div>
+
+      {/* Published Static Bilingual Web Contents */}
+      {publishedStaticContents.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {publishedStaticContents.slice(0, 2).map((wc) => (
+            <Card key={wc.contentId}>
+              <CardBody className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#1D5CE5]">{wc.title}</span>
+                  <StatusPill label={wc.locale.toUpperCase()} tone="neutral" />
+                </div>
+                <p className="text-xs text-[#475569]">{wc.body}</p>
+              </CardBody>
+            </Card>
+          ))}
+        </div>
+      )}
 
       {/* 7:5 Master-Detail Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -298,12 +422,14 @@ export const CareersPortalPage: React.FC = () => {
                       {isVi ? 'Yêu cầu công việc' : 'Requirements'}
                     </h4>
                     <ul className="space-y-1.5 text-[13px] text-[#0F172A]">
-                      {(isVi ? selectedJob.requirementsVi : selectedJob.requirementsEn).map((r, i) => (
-                        <li key={i} className="flex items-start gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />
-                          <span>{r}</span>
-                        </li>
-                      ))}
+                      {(isVi ? selectedJob.requirementsVi : selectedJob.requirementsEn).map(
+                        (r, i) => (
+                          <li key={i} className="flex items-start gap-2">
+                            <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />
+                            <span>{r}</span>
+                          </li>
+                        )
+                      )}
                     </ul>
                   </div>
 
@@ -323,8 +449,8 @@ export const CareersPortalPage: React.FC = () => {
 
                   <p className="text-[11px] text-[#64748B] pt-2 border-t border-[#E4EAF2]">
                     {isVi
-                      ? `Trường công khai hợp lệ (${selectedJob.allowedFields.join(', ')}). Ghi chú nội bộ JD đã được cô lập.`
-                      : `Sanitized public fields (${selectedJob.allowedFields.join(', ')}). Internal JD notes are isolated.`}
+                      ? `Chỉ hiển thị trường công khai hợp lệ (${selectedJob.allowedFields.join(', ') || 'title, salary, location, requirements, benefits'}). Ghi chú nội bộ JD đã được cô lập.`
+                      : `Sanitized public fields (${selectedJob.allowedFields.join(', ') || 'title, salary, location, requirements, benefits'}). Internal JD notes are isolated.`}
                   </p>
                 </CardBody>
               </Card>
@@ -355,8 +481,8 @@ export const CareersPortalPage: React.FC = () => {
                         }
                       >
                         {isVi
-                          ? 'Hồ sơ của bạn đã được chuyển vào Hàng chờ xác minh ATS (PENDING_VERIFICATION) kèm chứng nhận đồng ý dữ liệu cá nhân I18.'
-                          : 'Your application has been routed to ATS Intake (PENDING_VERIFICATION) with I18 personal data consent recorded.'}
+                          ? 'Hồ sơ của bạn đã được chuyển vào Hàng chờ xác minh ATS kèm chứng nhận đồng ý dữ liệu cá nhân I18.'
+                          : 'Your application has been routed to ATS Intake with I18 personal data consent recorded.'}
                       </Callout>
 
                       <div className="rounded-lg bg-[#F8FAFC] border border-[#E4EAF2] p-4 space-y-2.5 text-[13px]">
@@ -364,6 +490,12 @@ export const CareersPortalPage: React.FC = () => {
                           <span className="text-[#64748B]">Receipt ID:</span>
                           <span className="font-mono font-bold text-[#1D5CE5] tabular-nums">
                             {receipt.receiptId}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[#64748B]">Submission ID:</span>
+                          <span className="font-mono text-xs text-[#0F172A] tabular-nums">
+                            {receipt.submissionId}
                           </span>
                         </div>
                         <div className="flex justify-between">
@@ -394,7 +526,7 @@ export const CareersPortalPage: React.FC = () => {
                           className="flex-1"
                           icon={<Copy className="w-3.5 h-3.5" />}
                           onClick={() => {
-                            navigator.clipboard?.writeText(receipt.receiptId);
+                            void navigator.clipboard?.writeText(receipt.receiptId);
                             setToast({
                               ok: true,
                               text: isVi
@@ -416,7 +548,7 @@ export const CareersPortalPage: React.FC = () => {
                       </div>
                     </div>
                   ) : (
-                    <form onSubmit={handleSubmit} className="space-y-3.5">
+                    <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <TextInput
                           label={isVi ? 'Họ và tên' : 'Full Name'}
@@ -450,20 +582,45 @@ export const CareersPortalPage: React.FC = () => {
                         />
                       </div>
 
-                      <EvidenceDropzone
-                        title={
-                          isVi
-                            ? 'Tải lên CV / Chứng chỉ nghề (PDF, JPG — tùy chọn)'
-                            : 'Upload CV / Skill Certificate (Optional)'
-                        }
-                        helper={
-                          isVi
-                            ? 'Hệ thống tự động mã hóa PII và lưu trên Google Workspace theo chuẩn I18.'
-                            : 'Files are PII-protected and stored under I18 compliance.'
-                        }
-                        fileName={cvFileName}
-                        onSelectMock={() => setCvFileName('CV_UngVien_NEVANTA_2027.pdf')}
-                      />
+                      {/* Real File Upload + Safety Validation (<=5MB, ext, EICAR check) */}
+                      <div className="space-y-2">
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.txt"
+                          onChange={(e) => void handleFileChange(e)}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className={`w-full rounded-lg border border-dashed px-4 py-3.5 text-center cursor-pointer transition-colors ${
+                            fileError
+                              ? 'border-[#C92A3E] bg-[#FEECEE]/60'
+                              : 'border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#EEF4FF]/60 hover:border-[#1D5CE5]'
+                          }`}
+                        >
+                          <Upload className="w-5 h-5 mx-auto text-[#1D5CE5] mb-1" />
+                          <p className="text-xs font-semibold text-[#0F172A]">
+                            {fileMeta.fileName
+                              ? `${isVi ? 'Đã chọn tệp:' : 'Selected:'} ${fileMeta.fileName} (${Math.max(1, Math.round((fileMeta.sizeBytes ?? 0) / 1024))} KB)`
+                              : isVi
+                              ? 'Tải lên CV / Chứng chỉ nghề (PDF, DOC, DOCX, JPG, PNG ≤ 5MB)'
+                              : 'Upload CV / Skill Certificate (PDF, DOC, DOCX, JPG, PNG ≤ 5MB)'}
+                          </p>
+                          <p className="text-[11px] text-[#64748B] mt-1">
+                            {isVi
+                              ? 'Kiểm tra định dạng, dung lượng ≤ 5MB và quét chữ ký mã độc EICAR tự động.'
+                              : 'Validates format, size ≤ 5MB and scans for EICAR malware signature.'}
+                          </p>
+                        </button>
+                        {fileError && (
+                          <div className="flex items-center gap-1.5 text-xs text-[#C92A3E] font-medium">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{fileError}</span>
+                          </div>
+                        )}
+                      </div>
 
                       <TextInput
                         label="Idempotency Key"
@@ -498,10 +655,17 @@ export const CareersPortalPage: React.FC = () => {
                       <Button
                         type="submit"
                         variant="primary"
+                        disabled={busy}
                         className="w-full h-10"
                         icon={<ShieldCheck className="w-4 h-4" />}
                       >
-                        {isVi ? 'Gửi hồ sơ ứng tuyển' : 'Submit Application'}
+                        {busy
+                          ? isVi
+                            ? 'Đang gửi hồ sơ...'
+                            : 'Submitting...'
+                          : isVi
+                          ? 'Gửi hồ sơ ứng tuyển'
+                          : 'Submit Application'}
                       </Button>
                     </form>
                   )}
