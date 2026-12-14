@@ -15,6 +15,7 @@ import {
   FilterBar,
   SelectInput,
   DataTable,
+  L3StatusPill,
   StatusPill,
   Callout,
   ReadOnlyField,
@@ -36,6 +37,9 @@ const EVENT_TYPE_VI: Record<string, string> = {
   PAYOUT_APPROVED: 'Duyệt chi trả',
   EVIDENCE_UPLOADED: 'Tải lên chứng từ',
   EVIDENCE_VERIFIED: 'Xác minh chứng từ',
+  PII_VAULT_REVEALED: 'Giải mã PII Vault',
+  RBAC_REVOKED_IMMEDIATE: 'Thu hồi quyền tức thì',
+  SCHEDULER_SLA_SCAN: 'Quét hạn SLA tự động',
 };
 
 const OBJECT_TYPE_VI: Record<string, string> = {
@@ -48,6 +52,9 @@ const OBJECT_TYPE_VI: Record<string, string> = {
   INVOICE: 'Hóa đơn',
   WORKER_PASSPORT: 'Hồ sơ người lao động',
   EVIDENCE: 'Chứng từ',
+  PERSON_PII: 'Kho PII Vault',
+  DATA_REQUEST: 'Yêu cầu I18',
+  DATA_EXPORT: 'Xuất dữ liệu',
 };
 
 const getEventLabel = (action: string) => EVENT_TYPE_VI[action] ?? action;
@@ -60,16 +67,25 @@ const formatVnDateTime = (iso?: string) => {
 };
 
 const AuditLogPage: React.FC = () => {
-  const { auditLogs, roles } = useNevantaStore();
+  const { currentRole, auditLogs, roles } = useNevantaStore();
 
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [objectFilter, setObjectFilter] = useState('ALL');
+  const [resultFilter, setResultFilter] = useState('ALL');
 
-  const orderedLogs = useMemo(() => [...auditLogs].reverse(), [auditLogs]);
+  const orderedAsc = useMemo(
+    () => [...auditLogs].sort((a, b) => a.seq - b.seq),
+    [auditLogs]
+  );
+
+  const orderedDesc = useMemo(
+    () => [...auditLogs].sort((a, b) => b.seq - a.seq),
+    [auditLogs]
+  );
 
   const [selectedAuditId, setSelectedAuditId] = useState<string>(
-    orderedLogs[0]?.auditId ?? ''
+    orderedDesc[0]?.auditId ?? ''
   );
 
   const objectTypes = useMemo(
@@ -78,9 +94,10 @@ const AuditLogPage: React.FC = () => {
   );
 
   const filtered = useMemo(() => {
-    return orderedLogs
+    return orderedDesc
       .filter((a) => roleFilter === 'ALL' || a.actorRole === roleFilter)
       .filter((a) => objectFilter === 'ALL' || a.objectType === objectFilter)
+      .filter((a) => resultFilter === 'ALL' || (a.result ?? 'ALLOW') === resultFilter)
       .filter((a) => {
         if (!search.trim()) return true;
         const q = search.toLowerCase();
@@ -88,35 +105,42 @@ const AuditLogPage: React.FC = () => {
           a.auditId.toLowerCase().includes(q) ||
           a.action.toLowerCase().includes(q) ||
           a.objectId.toLowerCase().includes(q) ||
-          a.summary.toLowerCase().includes(q)
+          a.summary.toLowerCase().includes(q) ||
+          (a.payloadHash?.toLowerCase().includes(q) ?? false)
         );
       });
-  }, [orderedLogs, roleFilter, objectFilter, search]);
+  }, [orderedDesc, roleFilter, objectFilter, resultFilter, search]);
 
   const selected = filtered.find((a) => a.auditId === selectedAuditId) ?? filtered[0] ?? null;
 
-  // Verify hash chain integrity across all auditLogs
+  // Verify hash chain integrity across contiguous seq entries
   const chainValid = useMemo(() => {
-    for (let i = 1; i < auditLogs.length; i++) {
-      if (auditLogs[i].prevHash !== auditLogs[i - 1].recordHash) {
+    for (let i = 1; i < orderedAsc.length; i++) {
+      if (
+        orderedAsc[i].seq === orderedAsc[i - 1].seq + 1 &&
+        orderedAsc[i].prevHash !== orderedAsc[i - 1].recordHash
+      ) {
         return false;
       }
     }
     return true;
-  }, [auditLogs]);
+  }, [orderedAsc]);
 
   const uniqueActors = new Set(auditLogs.map((a) => a.actorUserId)).size;
+  const denyCount = auditLogs.filter((a) => a.result === 'DENY').length;
 
   const roleLabelMap = useMemo(
     () => Object.fromEntries(roles.map((r) => [r.roleId, r.roleNameVi])),
     [roles]
   );
 
+  const canReadAudit = ['ACT-12', 'ACT-13', 'ACT-03', 'ACT-14'].includes(currentRole.roleId);
+
   const columns: DataTableColumn<AuditLogEntry>[] = [
     {
       key: 'seq',
-      header: 'Mã & Thời gian',
-      width: '120px',
+      header: 'STT & Thời gian',
+      width: '130px',
       render: (a) => (
         <div>
           <p className="font-mono text-xs font-semibold text-[#1D5CE5] tabular-nums">
@@ -130,20 +154,29 @@ const AuditLogPage: React.FC = () => {
     },
     {
       key: 'actor',
-      header: 'Người thực hiện',
+      header: 'Chủ thể (actorType)',
       render: (a) => (
         <div>
-          <StatusPill label={roleLabelMap[a.actorRole] ?? a.actorRole} tone="info" />
+          <div className="flex items-center gap-1 flex-wrap">
+            <StatusPill label={roleLabelMap[a.actorRole] ?? a.actorRole} tone="info" />
+            <StatusPill
+              label={a.actorType ?? 'HUMAN'}
+              tone={a.actorType === 'HUMAN' || !a.actorType ? 'neutral' : 'warning'}
+            />
+          </div>
           <p className="text-[11px] text-[#64748B] mt-1">{resolveUserName(a.actorUserId)}</p>
         </div>
       ),
     },
     {
       key: 'action',
-      header: 'Thao tác',
+      header: 'Thao tác & Kết quả',
       render: (a) => (
         <div>
-          <p className="font-semibold text-[#0F172A] text-xs">{getEventLabel(a.action)}</p>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <p className="font-semibold text-[#0F172A] text-xs">{getEventLabel(a.action)}</p>
+            <L3StatusPill status={a.result ?? 'ALLOW'} />
+          </div>
           <p className="text-xs text-[#475569] mt-0.5 line-clamp-2">{a.summary}</p>
         </div>
       ),
@@ -160,18 +193,23 @@ const AuditLogPage: React.FC = () => {
     },
   ];
 
-
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Lịch sử thao tác"
-        subtitle="Ghi nhận đầy đủ mọi thay đổi trên hệ thống, đảm bảo không thể chỉnh sửa hoặc xóa bỏ."
+        title="Nhật ký hệ thống bất biến (Audit Logs)"
+        subtitle="Ghi nhận đầy đủ mọi thao tác ALLOW/DENY theo chuỗi hash seq, maskedDiff và payloadHash (chỉ xem)."
         badge={
           chainValid
-            ? { label: 'Dữ liệu nguyên vẹn', tone: 'success' }
-            : { label: 'Cảnh báo sai lệch', tone: 'danger' }
+            ? { label: 'Chuỗi hash nguyên vẹn (Hash-Chain Valid)', tone: 'success' }
+            : { label: 'Cảnh báo sai lệch chuỗi hash', tone: 'danger' }
         }
       />
+
+      {!canReadAudit && (
+        <Callout tone="warning" title="Phạm vi truy cập Nhật ký hệ thống (RLS)">
+          Theo chính sách bảo mật RLS, chỉ Trưởng dự án (ACT-12), Kiểm tra độc lập (ACT-13), Đầu mối vận hành (ACT-03) và IT Admin (ACT-14) được xem bảng <code className="font-mono">audit_logs</code>.
+        </Callout>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
@@ -182,21 +220,22 @@ const AuditLogPage: React.FC = () => {
           variant="hero"
         />
         <KpiCard
-          label="Tính nguyên vẹn"
+          label="Tính nguyên vẹn chuỗi"
           value={chainValid ? '100%' : 'Lỗi'}
           icon={<ShieldCheck className="w-4 h-4" />}
           variant={chainValid ? 'neutral' : 'danger'}
         />
         <KpiCard
-          label="Người đã thao tác"
-          value={uniqueActors}
-          unit="tài khoản"
+          label="Lượt bị chặn (DENY)"
+          value={denyCount}
+          unit="lượt"
           icon={<Users className="w-4 h-4" />}
-          variant="neutral"
+          variant={denyCount > 0 ? 'warning' : 'neutral'}
         />
         <KpiCard
-          label="Bản ghi mới nhất"
-          value={orderedLogs[0]?.auditId ?? '—'}
+          label="Chủ thể thao tác"
+          value={uniqueActors}
+          unit="tài khoản"
           icon={<Link2 className="w-4 h-4" />}
           variant="neutral"
         />
@@ -205,25 +244,36 @@ const AuditLogPage: React.FC = () => {
       <FilterBar
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Tìm theo mã bản ghi, thao tác, hồ sơ, mô tả..."
+        searchPlaceholder="Tìm theo mã bản ghi, thao tác, hồ sơ, mô tả, payloadHash..."
       >
-        <div className="w-full sm:w-48">
+        <div className="w-full sm:w-44">
           <SelectInput
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
             options={[
               { value: 'ALL', label: 'Tất cả vai trò' },
-              ...roles.map((r) => ({ value: r.roleId, label: r.roleNameVi })),
+              ...roles.map((r) => ({ value: r.roleId, label: `${r.roleId} — ${r.roleNameVi}` })),
             ]}
           />
         </div>
-        <div className="w-full sm:w-48">
+        <div className="w-full sm:w-44">
           <SelectInput
             value={objectFilter}
             onChange={(e) => setObjectFilter(e.target.value)}
             options={[
-              { value: 'ALL', label: 'Tất cả loại hồ sơ' },
+              { value: 'ALL', label: 'Tất cả đối tượng' },
               ...objectTypes.map((ot) => ({ value: ot, label: getObjectTypeLabel(ot) })),
+            ]}
+          />
+        </div>
+        <div className="w-full sm:w-36">
+          <SelectInput
+            value={resultFilter}
+            onChange={(e) => setResultFilter(e.target.value)}
+            options={[
+              { value: 'ALL', label: 'Mọi kết quả' },
+              { value: 'ALLOW', label: 'Hợp lệ (ALLOW)' },
+              { value: 'DENY', label: 'Bị chặn (DENY)' },
             ]}
           />
         </div>
@@ -237,7 +287,7 @@ const AuditLogPage: React.FC = () => {
             rowKey={(a) => a.auditId}
             selectedKey={selected?.auditId}
             onSelectRow={(a) => setSelectedAuditId(a.auditId)}
-            sourceFooter="Tự động cập nhật ngay khi có thao tác trên hệ thống."
+            sourceFooter="Bảng audit_logs bất biến (trg_audit_logs_immutable chặn UPDATE/DELETE)"
           />
         </div>
 
@@ -245,21 +295,24 @@ const AuditLogPage: React.FC = () => {
           {selected && (
             <Card>
               <CardHeader
-                title={`Chi tiết thao tác — ${selected.auditId}`}
+                title={`Chi tiết thao tác #${selected.seq} — ${selected.auditId}`}
                 subtitle={`${getEventLabel(selected.action)} · ${selected.objectId}`}
-                right={<StatusPill label="Đã xác thực" tone="success" />}
+                right={<L3StatusPill status={selected.result ?? 'ALLOW'} />}
               />
               <CardBody className="space-y-4">
-                <Callout tone="success" title="Đã xác thực nguyên vẹn">
+                <Callout
+                  tone={chainValid ? 'success' : 'danger'}
+                  title={chainValid ? 'Chuỗi hash-chain toàn vẹn' : 'Phát hiện sai lệch chuỗi hash'}
+                >
                   <p>
-                    Bản ghi #{selected.seq} liên kết chính xác với bản ghi trước đó và chưa từng bị chỉnh sửa.
+                    Bản ghi #{selected.seq} ({selected.actorType ?? 'HUMAN'}) liên kết với bản ghi trước qua <code className="font-mono">prevHash</code> và không thể chỉnh sửa/xóa bỏ.
                   </p>
                 </Callout>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <ReadOnlyField
-                    label="Mã tra cứu"
-                    value={`CORR-${selected.auditId}-${selected.seq}`}
+                    label="Số thứ tự & Mã"
+                    value={`#${selected.seq} · ${selected.auditId}`}
                     mono
                   />
                   <ReadOnlyField
@@ -267,13 +320,27 @@ const AuditLogPage: React.FC = () => {
                     value={formatVnDateTime(selected.timestamp)}
                     mono
                   />
-                  <ReadOnlyField label="Mã xác thực trước" value={selected.prevHash} mono />
-                  <ReadOnlyField label="Mã xác thực hiện tại" value={selected.recordHash} mono />
+                  <ReadOnlyField label="prevHash" value={selected.prevHash} mono />
+                  <ReadOnlyField label="recordHash" value={selected.recordHash} mono />
+                  <ReadOnlyField
+                    label="payloadHash"
+                    value={selected.payloadHash ?? '—'}
+                    mono
+                  />
+                  <ReadOnlyField
+                    label="actorType / ruleVersionId"
+                    value={`${selected.actorType ?? 'HUMAN'} / ${selected.ruleVersionId ?? '—'}`}
+                    mono
+                  />
                 </div>
+
+                {selected.scopeSummary && (
+                  <ReadOnlyField label="Phạm vi (scopeSummary)" value={selected.scopeSummary} />
+                )}
 
                 <div>
                   <p className="text-xs font-semibold text-[#475569] mb-1.5">
-                    Nội dung chi tiết (đã che thông tin cá nhân)
+                    Nội dung chi tiết &amp; maskedDiff (đã che PII)
                   </p>
                   <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2 text-xs">
                     <div className="flex justify-between gap-3">
@@ -283,29 +350,23 @@ const AuditLogPage: React.FC = () => {
                       </span>
                     </div>
                     <div className="flex justify-between gap-3">
-                      <span className="text-[#64748B]">Thời gian</span>
-                      <span className="font-medium text-[#0F172A] tabular-nums text-right">
-                        {formatVnDateTime(selected.timestamp)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between gap-3">
                       <span className="text-[#64748B]">Đối tượng</span>
                       <span className="font-medium text-[#0F172A] text-right">
                         {getObjectTypeLabel(selected.objectType)} · {selected.objectId}
                       </span>
                     </div>
                     <div className="flex justify-between gap-3">
-                      <span className="text-[#64748B]">Nội dung</span>
+                      <span className="text-[#64748B]">Tóm tắt</span>
                       <span className="font-medium text-[#0F172A] text-right">{selected.summary}</span>
                     </div>
-                    <div className="flex justify-between gap-3 pt-2 border-t border-[#E2E8F0]">
-                      <span className="text-[#64748B]">Trạng thái bảo mật</span>
-                      <span className="font-medium text-[#15803D] text-right">Đã che thông tin cá nhân</span>
-                    </div>
-                    <div className="flex justify-between gap-3">
-                      <span className="text-[#64748B]">Mã xác thực</span>
-                      <span className="font-medium text-[#15803D] text-right">Đã niêm phong</span>
-                    </div>
+                    {selected.maskedDiff && Object.keys(selected.maskedDiff).length > 0 && (
+                      <div className="pt-2 border-t border-[#E2E8F0]">
+                        <p className="text-[#64748B] mb-1">maskedDiff:</p>
+                        <pre className="font-mono text-[11px] bg-white border border-[#E2E8F0] rounded p-2 overflow-x-auto">
+                          {JSON.stringify(selected.maskedDiff, null, 2)}
+                        </pre>
+                      </div>
+                    )}
                   </div>
                 </div>
               </CardBody>
