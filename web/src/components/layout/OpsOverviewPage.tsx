@@ -8,6 +8,10 @@ import {
   CheckCircle2,
   UserPlus,
   ExternalLink,
+  Building2,
+  Receipt,
+  AlertTriangle,
+  Bell,
 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import { PageHeader } from './PageHeader';
@@ -32,8 +36,11 @@ export const OpsOverviewPage: React.FC = () => {
     d1Proposals,
     disputes,
     checkpoints,
+    charges,
     exceptions,
     placements,
+    eventOutbox,
+    notifications,
     hubs,
     persons,
     customers,
@@ -50,13 +57,25 @@ export const OpsOverviewPage: React.FC = () => {
 
   const cleanRoleName = currentRole.roleNameVi.replace(/\s*\(ACT-\d+\)/gi, '').trim();
 
+  const visibleCustomers = customers.filter((c) => isHubVisible(c.hubId));
   const visibleReqs = requisitions.filter((r) => isHubVisible(r.hubId));
   const openReqs = visibleReqs.filter((r) => r.status === 'OPEN');
   const pendingD1 = d1Proposals.filter(
     (p) => isHubVisible(p.hubId) && p.proposalStatus === 'PENDING_CHECK'
   );
-  const pendingJds = jdVersions.filter((j) => j.lifecycleStatus === 'PENDING_CONFIRMATION');
+  const pendingJds = jdVersions.filter((j) => {
+    const req = requisitions.find((r) => r.requisitionId === j.requisitionId);
+    return (!req || isHubVisible(req.hubId)) && j.lifecycleStatus === 'PENDING_CONFIRMATION';
+  });
+  const openDisputes = disputes.filter(
+    (d) => isHubVisible(d.hubId) && d.disputeStatus !== 'DECIDED'
+  );
   const openExceptions = exceptions.filter((e) => isHubVisible(e.hubId) && e.status === 'OPEN');
+  const pendingCharges = charges.filter(
+    (c) =>
+      isHubVisible(c.hubId) &&
+      ['DRAFT', 'ON_HOLD', 'DOCUMENT_REVIEW'].includes(c.chargeStatus)
+  );
 
   const visiblePlacements = placements.filter((p) => isHubVisible(p.hubId));
   const matureD30 = checkpoints.filter(
@@ -67,7 +86,7 @@ export const OpsOverviewPage: React.FC = () => {
   const actionQueue = [
     ...pendingD1.map((p) => ({
       id: p.proposalId,
-      type: 'Xác nhận đi làm',
+      type: 'Xác nhận đi làm D1',
       title: `${getPersonName(p.personId)} nhận việc tại ${getCustomerShortName(p.customerId)}`,
       status: p.proposalStatus,
       to: '/ats/d1',
@@ -81,16 +100,22 @@ export const OpsOverviewPage: React.FC = () => {
       to: '/crm/jds',
       cta: 'Xem & duyệt',
     })),
-    ...disputes
-      .filter((d) => isHubVisible(d.hubId) && d.disputeStatus !== 'DECIDED')
-      .map((d) => ({
-        id: d.disputeId,
-        type: 'Tranh chấp nguồn',
-        title: `Kiểm tra nguồn giới thiệu của ${getPersonName(d.personId)}`,
-        status: d.disputeStatus,
-        to: '/vms/disputes',
-        cta: 'Xem xét',
-      })),
+    ...openDisputes.map((d) => ({
+      id: d.disputeId,
+      type: 'Tranh chấp nguồn VMS',
+      title: `Kiểm tra nguồn giới thiệu của ${getPersonName(d.personId)}`,
+      status: d.disputeStatus,
+      to: '/vms/disputes',
+      cta: 'Xem xét',
+    })),
+    ...pendingCharges.map((c) => ({
+      id: c.chargeId,
+      type: c.chargeStatus === 'ON_HOLD' ? 'Khoản phí tạm giữ' : 'Khoản phí chờ xử lý',
+      title: `${c.counterpartyName} · ${c.amount.toLocaleString('vi-VN')} đ (${c.milestone})`,
+      status: c.chargeStatus,
+      to: '/commercial/charges',
+      cta: 'Đối soát phí',
+    })),
     ...openExceptions.map((e) => {
       const personMatch = e.message.match(/\bUV-0?(\d+)\b/i);
       const matchedPerson = personMatch
@@ -105,7 +130,7 @@ export const OpsOverviewPage: React.FC = () => {
         type:
           e.source === 'K03_RECONCILIATION'
             ? 'Xác minh đi làm 30 ngày'
-            : 'Lỗi đồng bộ tài liệu',
+            : 'Hàng chờ ngoại lệ',
         title: readableMsg,
         status: 'PENDING_VERIFICATION',
         to: e.source === 'K03_RECONCILIATION' ? '/employment/k03' : '/admin/integrations',
@@ -115,12 +140,15 @@ export const OpsOverviewPage: React.FC = () => {
   ];
 
   const visibleHubs = hubs.filter((h) => isHubVisible(h.hubId));
+  const scopeLabel = currentRole.hubScope.includes('ALL')
+    ? 'Toàn hệ thống'
+    : currentRole.hubScope.join(', ');
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Tổng quan hôm nay"
-        subtitle={`Quý 1/2027 · ${cleanRoleName}`}
+        title="Tổng quan vận hành"
+        subtitle={`${cleanRoleName} · Phạm vi Hub: ${scopeLabel}`}
         badge={{
           label: currentRole.readOnly ? 'Chế độ chỉ xem' : 'Đang hoạt động',
           tone: currentRole.readOnly ? 'info' : 'success',
@@ -151,44 +179,80 @@ export const OpsOverviewPage: React.FC = () => {
         }
       />
 
-      {/* 4 Core Summary Cards (Single Row, Clickable) */}
+      {/* Row 1: Core Operational KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard
-          label="Việc cần xử lý ngay"
-          value={actionQueue.length}
-          unit="việc"
-          variant={actionQueue.length > 0 ? 'warning' : 'neutral'}
-          icon={<AlertCircle className="w-4 h-4" />}
-          sublabel="Đang chờ bạn duyệt & xử lý"
-        />
         <Link to="/crm/customers" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
           <KpiCard
-            label="Đơn tuyển đang mở"
-            value={openReqs.length}
-            unit="đơn"
+            label="Khách hàng & Đơn tuyển mở"
+            value={`${visibleCustomers.length} / ${openReqs.length}`}
+            unit="KH / đơn"
             variant="hero"
-            icon={<Briefcase className="w-4 h-4" />}
-            sublabel="Đang tuyển tại các nhà máy"
+            icon={<Building2 className="w-4 h-4" />}
+            sublabel="Trong phạm vi Hub được cấp"
           />
         </Link>
-        <Link to="/employment/dx" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
+        <Link to="/ats/d1" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
           <KpiCard
-            label="Đã nhận việc"
-            value={visiblePlacements.length}
-            unit="người"
-            variant="neutral"
-            icon={<Users className="w-4 h-4" />}
-            sublabel="Trong Quý 1/2027"
+            label="Chờ duyệt D1 & Tranh chấp"
+            value={`${pendingD1.length} / ${openDisputes.length}`}
+            unit="D1 / DSP"
+            variant={pendingD1.length + openDisputes.length > 0 ? 'warning' : 'neutral'}
+            icon={<AlertCircle className="w-4 h-4" />}
+            sublabel="Đề nghị D1 & Tranh chấp VMS đang mở"
           />
         </Link>
         <Link to="/employment/k03" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
           <KpiCard
-            label="Đi làm ổn định 30 ngày"
+            label="Mốc K03A đủ tuổi D30"
             value={`${achievedD30}/${matureD30.length}`}
-            unit="người"
+            unit="đạt"
             variant="neutral"
             icon={<CheckCircle2 className="w-4 h-4" />}
-            sublabel="Đã xác nhận qua mốc 30 ngày"
+            sublabel={`${visiblePlacements.length} lượt nhận việc đang theo dõi`}
+          />
+        </Link>
+        <Link to="/commercial/charges" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
+          <KpiCard
+            label="Khoản phí chờ xử lý"
+            value={pendingCharges.length}
+            unit="khoản"
+            variant={pendingCharges.length > 0 ? 'warning' : 'neutral'}
+            icon={<Receipt className="w-4 h-4" />}
+            sublabel="Nháp, Tạm giữ & Chờ kiểm tra chứng từ"
+          />
+        </Link>
+      </div>
+
+      {/* Row 2: Governance & Integration Signals */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Link to="/admin/integrations" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
+          <KpiCard
+            label="Hàng chờ ngoại lệ mở"
+            value={openExceptions.length}
+            unit="mục"
+            variant={openExceptions.length > 0 ? 'danger' : 'neutral'}
+            icon={<AlertTriangle className="w-4 h-4" />}
+            sublabel="Workspace, Batch INT-03, K03 & Event Conflict"
+          />
+        </Link>
+        <Link to="/admin/integrations" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
+          <KpiCard
+            label="Sự kiện Outbox (INT-01/04)"
+            value={eventOutbox.length}
+            unit="sự kiện"
+            variant="neutral"
+            icon={<Briefcase className="w-4 h-4" />}
+            sublabel="Đồng bộ KPI, Tài chính & Web"
+          />
+        </Link>
+        <Link to="/admin/integrations" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
+          <KpiCard
+            label="Thông báo cảnh báo SLA"
+            value={notifications.length}
+            unit="thông báo"
+            variant={notifications.some((n) => n.isEscalation) ? 'warning' : 'neutral'}
+            icon={<Bell className="w-4 h-4" />}
+            sublabel="Cảnh báo quá hạn tự động (không chứa PII)"
           />
         </Link>
       </div>
@@ -198,7 +262,7 @@ export const OpsOverviewPage: React.FC = () => {
         <Card className="lg:col-span-8">
           <CardHeader
             title="Việc cần xử lý ngay"
-            subtitle="Ưu tiên xử lý các hồ sơ và yêu cầu đang chờ duyệt"
+            subtitle="Ưu tiên xử lý các hồ sơ, đề nghị D1, tranh chấp, khoản phí và ngoại lệ đang chờ"
             right={
               actionQueue.length > 0 ? (
                 <StatusPill label={`${actionQueue.length} việc chờ`} tone="warning" />
@@ -210,7 +274,7 @@ export const OpsOverviewPage: React.FC = () => {
           <div className="divide-y divide-[#E2E8F0]">
             {actionQueue.length === 0 ? (
               <div className="px-5 py-10 text-center text-sm text-[#64748B]">
-                Tuyệt vời! Hiện không có việc nào đang chờ xử lý.
+                Tuyệt vời! Hiện không có việc nào đang chờ xử lý trong phạm vi Hub của bạn.
               </div>
             ) : (
               actionQueue.map((item) => (
@@ -248,6 +312,7 @@ export const OpsOverviewPage: React.FC = () => {
             <CardHeader
               title="Nhận việc theo khu vực"
               subtitle="Khu vực bạn đang phụ trách"
+              right={<Users className="w-4 h-4 text-[#1D5CE5]" />}
             />
             <CardBody className="space-y-4">
               {visibleHubs.map((hub) => {

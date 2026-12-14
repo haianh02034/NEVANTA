@@ -32,8 +32,12 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
+  LogOut,
+  Loader2,
+  AlertTriangle,
 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
+import { isUatSwitcherEnabled } from '../../lib/supabase';
 import { StatusPill } from '../ui/StatusPill';
 
 interface NavItem {
@@ -177,8 +181,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     roles,
     hubs,
     setRole,
+    signOut,
     act03Absent,
     setAct03Absent,
+    dataLoading,
+    loadError,
+    refreshAll,
     isHubVisible,
     d1Proposals,
     jdVersions,
@@ -186,8 +194,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     disputes,
   } = useNevantaStore();
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
+  const [switchingRole, setSwitchingRole] = useState(false);
+  const [roleError, setRoleError] = useState<string | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  const uatSwitcherVisible = isUatSwitcherEnabled();
 
   const isAdminPath = ADMIN_PATH_PREFIXES.some((prefix) => location.pathname.startsWith(prefix));
   const [workspaceTab, setWorkspaceTab] = useState<'ops' | 'admin'>(isAdminPath ? 'admin' : 'ops');
@@ -237,6 +249,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     if (currentRole.hubScope.includes('ALL')) {
       return 'Khu vực: Toàn hệ thống';
     }
+    if (currentRole.hubScope.length === 0) {
+      return 'Khu vực: Chưa cấp phạm vi';
+    }
     const hubNames = currentRole.hubScope.map((id) => {
       const hub = hubs.find((h) => h.hubId === id);
       return hub ? hub.name.replace(/^Hub\s+/i, '') : id;
@@ -247,6 +262,29 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const cleanRoleTitle = currentRole.roleNameVi.replace(/\s*\(ACT-\d+\)/gi, '').trim();
 
   const visibleGroups = NAV_GROUPS.filter((g) => g.section === workspaceTab);
+
+  const handleSwitchRole = async (profileId: string) => {
+    setRoleError(null);
+    setSwitchingRole(true);
+    try {
+      const res = await setRole(profileId);
+      if (!res.ok) {
+        setRoleError(res.message);
+      } else {
+        setRoleMenuOpen(false);
+      }
+    } finally {
+      setSwitchingRole(false);
+    }
+  };
+
+  const handleToggleAct03Absent = async (checked: boolean) => {
+    setRoleError(null);
+    const res = await setAct03Absent(checked);
+    if (!res.ok) {
+      setRoleError(res.message);
+    }
+  };
 
   const renderSidebarContent = (isDrawer: boolean) => {
     const compact = !isDrawer && sidebarCollapsed;
@@ -502,8 +540,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </div>
           </div>
 
-          {/* Right Controls: Scope Badge + Interactive Role Switcher */}
+          {/* Right Controls: Sync indicator + Scope Badge + Actor Menu */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {dataLoading && (
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[#64748B]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1D5CE5]" />
+                Đang đồng bộ...
+              </span>
+            )}
+
             <div className="hidden md:block">
               <StatusPill label={scopeLabel} tone="info" />
             </div>
@@ -515,7 +560,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 className="min-h-[44px] lg:min-h-[38px] flex items-center gap-2 pl-1.5 pr-2 py-1 rounded-lg hover:bg-[#F8FAFC] border border-transparent hover:border-[#E2E8F0] transition-colors duration-200 cursor-pointer"
               >
                 <div className="w-8 h-8 rounded-full bg-[#EEF4FF] text-[#1D5CE5] font-bold text-xs flex items-center justify-center shrink-0">
-                  {initials}
+                  {initials || 'NV'}
                 </div>
                 <div className="hidden sm:block text-left leading-tight max-w-[140px] lg:max-w-[180px]">
                   <p className="text-xs font-semibold text-[#0F172A] truncate">
@@ -532,60 +577,95 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     className="fixed inset-0 z-30"
                     onClick={() => setRoleMenuOpen(false)}
                   />
-                  <div className="absolute right-0 mt-1.5 w-[330px] max-w-[calc(100vw-1.5rem)] bg-white rounded-xl border border-[#E2E8F0] shadow-popover z-40 overflow-hidden">
+                  <div className="absolute right-0 mt-1.5 w-[340px] max-w-[calc(100vw-1.5rem)] bg-white rounded-xl border border-[#E2E8F0] shadow-popover z-40 overflow-hidden">
                     <div className="px-4 py-3 bg-[#F8FAFC] border-b border-[#E2E8F0]">
-                      <p className="text-xs font-bold text-[#0F172A]">
-                        Đổi vai trò xem
-                      </p>
-                      <p className="text-[11px] text-[#64748B] mt-0.5">
-                        Chọn vị trí công việc để xem đúng quyền và khu vực phụ trách.
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-[#0F172A]">
+                          {currentRole.userName}
+                        </p>
+                        <span className="text-[11px] font-mono font-semibold text-[#1D5CE5]">
+                          {currentRole.roleId}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#64748B] mt-0.5 truncate">
+                        {currentRole.email} · {scopeLabel}
                       </p>
                     </div>
-                    <div className="max-h-[300px] overflow-y-auto divide-y divide-[#F1F5F9]">
-                      {roles.map((r) => {
-                        const active = r.roleId === currentRole.roleId;
-                        return (
-                          <button
-                            key={r.roleId}
-                            type="button"
-                            onClick={() => {
-                              setRole(r.roleId);
-                              setRoleMenuOpen(false);
-                            }}
-                            className={`w-full text-left px-4 py-2.5 transition-colors duration-200 cursor-pointer ${
-                              active ? 'bg-[#EEF4FF]' : 'hover:bg-[#F8FAFC]'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-[#0F172A]">
-                                {r.roleNameVi}
-                              </span>
-                              <span className="text-[11px] font-mono text-[#1D5CE5] font-semibold">
-                                {r.roleId}
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-[#64748B] mt-0.5 line-clamp-1">
-                              {r.userName} · {r.description}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
+
+                    {roleError && (
+                      <div className="px-4 py-2 bg-[#FEECEE] border-b border-[#FECDD3] text-[11px] text-[#C92A3E]">
+                        {roleError}
+                      </div>
+                    )}
+
+                    {uatSwitcherVisible && (
+                      <>
+                        <div className="px-4 py-2 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-[#475569]">
+                            Đổi vai trò UAT (Auth thật)
+                          </span>
+                          {switchingRole && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1D5CE5]" />}
+                        </div>
+                        <div className="max-h-[260px] overflow-y-auto divide-y divide-[#F1F5F9]">
+                          {roles.map((r) => {
+                            const active = r.userId === currentRole.userId;
+                            return (
+                              <button
+                                key={r.profileId}
+                                type="button"
+                                disabled={switchingRole}
+                                onClick={() => void handleSwitchRole(r.profileId)}
+                                className={`w-full text-left px-4 py-2.5 transition-colors duration-200 cursor-pointer disabled:opacity-60 ${
+                                  active ? 'bg-[#EEF4FF]' : 'hover:bg-[#F8FAFC]'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-semibold text-[#0F172A]">
+                                    {r.roleNameVi}
+                                  </span>
+                                  <span className="text-[11px] font-mono text-[#1D5CE5] font-semibold">
+                                    {r.roleId}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-[#64748B] mt-0.5 line-clamp-1">
+                                  {r.userName} · {r.hubScope.join(', ')}
+                                </p>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+
                     <div className="px-4 py-2.5 bg-[#FEF6E4] border-t border-[#F4D58D] flex items-center justify-between gap-2">
                       <div>
                         <p className="text-[11px] font-semibold text-[#92400E]">
-                          Anh Hữu đang vắng mặt
+                          Anh Hữu đang vắng mặt (A01-4)
                         </p>
                         <p className="text-[10px] text-[#A16207]">
-                          Tự động chuyển duyệt tin tuyển dụng lên Trưởng dự án
+                          Chuyển duyệt JD lên Trưởng dự án (ACT-12)
                         </p>
                       </div>
                       <input
                         type="checkbox"
                         checked={act03Absent}
-                        onChange={(e) => setAct03Absent(e.target.checked)}
+                        onChange={(e) => void handleToggleAct03Absent(e.target.checked)}
                         className="w-4 h-4 accent-[#1D5CE5] cursor-pointer"
                       />
+                    </div>
+
+                    <div className="p-2 bg-white border-t border-[#E2E8F0]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRoleMenuOpen(false);
+                          void signOut();
+                        }}
+                        className="w-full min-h-[36px] px-3 rounded-lg text-xs font-semibold text-[#C92A3E] hover:bg-[#FEECEE] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        Đăng xuất
+                      </button>
                     </div>
                   </div>
                 </>
@@ -593,6 +673,23 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </div>
           </div>
         </header>
+
+        {/* Sync Error Banner */}
+        {loadError && (
+          <div className="bg-[#FEECEE] border-b border-[#FECDD3] px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#C92A3E]">
+            <span className="inline-flex items-center gap-2 font-semibold">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{loadError}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void refreshAll()}
+              className="underline font-semibold cursor-pointer"
+            >
+              Thử tải lại
+            </button>
+          </div>
+        )}
 
         {/* Read-Only Auditor Banner */}
         {currentRole.readOnly && (
