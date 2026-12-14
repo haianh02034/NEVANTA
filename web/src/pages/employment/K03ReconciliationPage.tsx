@@ -7,9 +7,11 @@ import {
   FileCheck,
   UserCheck,
   Building,
+  History,
 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import { PageHeader } from '../../components/layout';
+import { resolveUserName } from '../../utils/displayNames';
 import {
   KpiCard,
   Card,
@@ -59,9 +61,11 @@ const K03ReconciliationPage: React.FC = () => {
   const {
     currentRole,
     checkpoints,
+    checkpointConclusions,
     persons,
     customers,
     customerContacts,
+    evidences,
     hubs,
     isHubVisible,
     recordCheckpointObservation,
@@ -78,17 +82,20 @@ const K03ReconciliationPage: React.FC = () => {
   const [workingAtCustomer, setWorkingAtCustomer] = useState('true');
   const [workingAnywhere, setWorkingAnywhere] = useState('true');
   const [hasVerifiedEvidence, setHasVerifiedEvidence] = useState('true');
+  const [effectiveDate, setEffectiveDate] = useState('');
   const [onBehalfOf, setOnBehalfOf] = useState('');
   const [intakeChannel, setIntakeChannel] =
     useState<OnBehalfOfMeta['intakeChannel']>('zalo');
-  const [evidenceId, setEvidenceId] = useState('EV-DX-2027-01');
+  const [evidenceId, setEvidenceId] = useState('');
   const [obsNote, setObsNote] = useState('');
 
   // Manual exception conclusion state
   const [manualK03a, setManualK03a] = useState<MetricStatus>('ACHIEVED');
   const [manualK03b, setManualK03b] = useState<MetricStatus>('ACHIEVED');
   const [manualNote, setManualNote] = useState('');
+  const [isCorrection, setIsCorrection] = useState(false);
 
+  const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const visibleCheckpoints = useMemo(() => {
@@ -112,6 +119,23 @@ const K03ReconciliationPage: React.FC = () => {
   const selected =
     visibleCheckpoints.find((c) => c.checkpointId === selectedId) ?? visibleCheckpoints[0] ?? null;
 
+  const selectedPersonEvidences = useMemo(
+    () => (selected ? evidences.filter((ev) => ev.personId === selected.personId) : []),
+    [evidences, selected]
+  );
+
+  const effectiveEvidenceId = selectedPersonEvidences.some((ev) => ev.evidenceId === evidenceId)
+    ? evidenceId
+    : '';
+
+  const selectedConclusions = useMemo(
+    () =>
+      selected
+        ? checkpointConclusions.filter((cc) => cc.checkpointId === selected.checkpointId)
+        : [],
+    [checkpointConclusions, selected]
+  );
+
   const getPersonName = (personId: string) => {
     const p = persons.find((x) => x.personId === personId);
     return p ? p.fullName : personId;
@@ -130,52 +154,74 @@ const K03ReconciliationPage: React.FC = () => {
     (c) => c.k03aStatus === 'NOT_MATURE' || c.k03aStatus === 'PENDING_VERIFICATION'
   ).length;
 
-  const handleRecordObservation = () => {
+  const canRecordObs =
+    !currentRole.readOnly &&
+    ['ACT-01', 'ACT-02', 'ACT-03', 'ACT-05', 'ACT-12'].includes(currentRole.roleId);
+  const canConcludeException =
+    !currentRole.readOnly && (currentRole.roleId === 'ACT-03' || currentRole.roleId === 'ACT-12');
+
+  const handleRecordObservation = async () => {
     if (!selected) return;
     const defaultContact = customerContacts.find(
       (cc) => cc.customerId === selected.customerId && cc.canConfirmDx
     );
-    const res = recordCheckpointObservation(selected.checkpointId, {
-      observerType,
-      workingAtOriginalCustomer: workingAtCustomer === 'true',
-      workingAnywhere: workingAnywhere === 'true',
-      hasVerifiedEvidence: hasVerifiedEvidence === 'true',
-      note:
-        obsNote.trim() ||
-        `Ghi nhận xác nhận từ ${observerType === 'CUSTOMER' ? 'khách hàng' : 'người lao động'} qua ${INTAKE_CHANNEL_LABELS[intakeChannel]}.`,
-      onBehalfOfMeta: {
-        recordedBy: currentRole.userId,
-        onBehalfOf:
-          onBehalfOf.trim() ||
-          (observerType === 'CUSTOMER'
-            ? defaultContact?.fullName ?? 'Đầu mối khách hàng'
-            : getPersonName(selected.personId)),
-        intakeChannel,
-        evidenceId: evidenceId.trim() || undefined,
-      },
-    });
-    setToast({ ok: res.ok, text: res.message });
-    if (res.ok) setObsNote('');
+    setSubmitting(true);
+    try {
+      const res = await recordCheckpointObservation(selected.checkpointId, {
+        observerType,
+        workingAtOriginalCustomer: workingAtCustomer === 'true',
+        workingAnywhere: workingAnywhere === 'true',
+        hasVerifiedEvidence: hasVerifiedEvidence === 'true',
+        employmentEffectiveDate: effectiveDate.trim() || undefined,
+        note:
+          obsNote.trim() ||
+          `Ghi nhận xác nhận từ ${observerType === 'CUSTOMER' ? 'khách hàng' : 'người lao động'} qua ${INTAKE_CHANNEL_LABELS[intakeChannel]}.`,
+        onBehalfOfMeta: {
+          recordedBy: currentRole.userId,
+          onBehalfOf:
+            onBehalfOf.trim() ||
+            (observerType === 'CUSTOMER'
+              ? defaultContact?.fullName ?? 'Đầu mối khách hàng'
+              : getPersonName(selected.personId)),
+          intakeChannel,
+          evidenceId: effectiveEvidenceId.trim() || undefined,
+        },
+      });
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok) {
+        setObsNote('');
+        setEffectiveDate('');
+        setEvidenceId('');
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleConcludeManual = () => {
+  const handleConcludeManual = async () => {
     if (!selected) return;
     if (!manualNote.trim()) {
       setToast({ ok: false, text: 'Vui lòng nhập lý do trước khi chốt kết quả.' });
       return;
     }
-    const res = concludeCheckpointManual(
-      selected.checkpointId,
-      manualK03a,
-      manualK03b,
-      manualNote.trim()
-    );
-    setToast({ ok: res.ok, text: res.message });
-    if (res.ok) setManualNote('');
+    setSubmitting(true);
+    try {
+      const res = await concludeCheckpointManual(
+        selected.checkpointId,
+        manualK03a,
+        manualK03b,
+        manualNote.trim(),
+        isCorrection
+      );
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok) {
+        setManualNote('');
+        setIsCorrection(false);
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
-
-  const canConcludeException =
-    !currentRole.readOnly && (currentRole.roleId === 'ACT-03' || currentRole.roleId === 'ACT-12');
 
   const columns: DataTableColumn<Checkpoint>[] = [
     {
@@ -197,12 +243,12 @@ const K03ReconciliationPage: React.FC = () => {
     },
     {
       key: 'k03a',
-      header: 'Xác nhận đi làm',
+      header: 'K03A (Tại KH gốc)',
       render: (c) => <L3StatusPill status={c.k03aStatus} />,
     },
     {
       key: 'k03b',
-      header: 'Tình trạng việc làm',
+      header: 'K03B (Có việc làm)',
       render: (c) => <L3StatusPill status={c.k03bStatus} />,
     },
     {
@@ -215,8 +261,9 @@ const K03ReconciliationPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Đối chiếu hai phía"
-        subtitle="Thu thập xác nhận đi làm từ khách hàng và người lao động để chốt kết quả theo từng mốc."
+        title="Đối chiếu hai phía (K03A / K03B)"
+        subtitle="Thu thập xác nhận đi làm từ Khách hàng & Người lao động; tự khớp khi đủ bằng chứng hoặc đẩy Ngoại lệ (A05-4) để ACT-03/ACT-12 chốt Maker-Checker."
+        badge={{ label: 'Đối chiếu 2 phía A05-4', tone: 'info' }}
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -235,7 +282,7 @@ const K03ReconciliationPage: React.FC = () => {
           variant="neutral"
         />
         <KpiCard
-          label="Cần xử lý"
+          label="Hàng chờ ngoại lệ"
           value={exceptionCount}
           unit="mốc"
           icon={<AlertTriangle className="w-4 h-4" />}
@@ -253,7 +300,7 @@ const K03ReconciliationPage: React.FC = () => {
       <FilterBar
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Tìm theo tên người lao động, mã ứng viên..."
+        searchPlaceholder="Tìm theo tên người lao động, mã ứng viên, mã mốc..."
       >
         <div className="w-full sm:w-44">
           <SelectInput
@@ -272,7 +319,7 @@ const K03ReconciliationPage: React.FC = () => {
             options={[
               { value: 'ALL', label: 'Tất cả kết quả đối chiếu' },
               { value: 'AUTO_CONFIRMED', label: 'Tự động khớp' },
-              { value: 'EXCEPTION_QUEUE', label: 'Cần xử lý' },
+              { value: 'EXCEPTION_QUEUE', label: 'Hàng chờ ngoại lệ' },
               { value: 'PM_APPROVED', label: 'Quản lý đã chốt' },
               { value: 'PENDING', label: 'Đang chờ đủ 2 phía' },
             ]}
@@ -281,15 +328,47 @@ const K03ReconciliationPage: React.FC = () => {
       </FilterBar>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-7">
+        <div className="lg:col-span-7 space-y-4">
           <DataTable
             columns={columns}
             data={visibleCheckpoints}
             rowKey={(c) => c.checkpointId}
             selectedKey={selected?.checkpointId}
-            onSelectRow={(c) => setSelectedId(c.checkpointId)}
-            sourceFooter="Danh sách mốc cần đối chiếu hai phía"
+            onSelectRow={(c) => {
+              setSelectedId(c.checkpointId);
+              setEvidenceId('');
+            }}
+            sourceFooter="Danh sách mốc Dx cần đối chiếu hai phía"
           />
+
+          {selected && selectedConclusions.length > 0 && (
+            <Card>
+              <CardHeader
+                title={`Lịch sử kết luận — ${selected.checkpointId}`}
+                subtitle="Kết luận tự động hoặc Maker-Checker của Quản lý"
+                right={<History className="w-4 h-4 text-[#1D5CE5]" />}
+              />
+              <CardBody className="space-y-2">
+                {selectedConclusions.map((cc) => (
+                  <div
+                    key={cc.conclusionId}
+                    className="rounded-lg border border-[#E4EAF2] px-3 py-2 text-xs flex items-start justify-between gap-2"
+                  >
+                    <div>
+                      <p className="font-semibold text-[#0F172A]">
+                        v{cc.conclusionVersion} · {cc.metricCode} = {cc.conclusionCode}
+                      </p>
+                      <p className="text-[#475569] mt-0.5">{cc.conclusionReason}</p>
+                      <p className="text-[11px] text-[#64748B] mt-0.5">
+                        Người ghi: {resolveUserName(cc.enteredBy)} · {formatVnDate(cc.concludedAt)}
+                      </p>
+                    </div>
+                    <L3StatusPill status={cc.conclusionStatus} />
+                  </div>
+                ))}
+              </CardBody>
+            </Card>
+          )}
         </div>
 
         <div className="lg:col-span-5 space-y-4">
@@ -298,22 +377,25 @@ const K03ReconciliationPage: React.FC = () => {
               <Card>
                 <CardHeader
                   title={`Đối chiếu — ${getPersonName(selected.personId)}`}
-                  subtitle={`${formatMilestone(selected.milestone)} · Hạn ${formatVnDate(selected.dueDate)} · ${getCustomerName(selected.customerId)}`}
+                  subtitle={`${selected.checkpointId} · ${formatMilestone(selected.milestone)} · Hạn ${formatVnDate(selected.dueDate)} · ${getCustomerName(selected.customerId)}`}
                   right={<L3StatusPill status={selected.reconciliationMode} />}
                 />
                 <CardBody className="space-y-4">
                   {selected.reconciliationMode === 'AUTO_CONFIRMED' && (
-                    <Callout tone="success" title="Tự động khớp hai phía">
-                      {selected.conclusionNote} Hồ sơ có thể được chọn kiểm tra ngẫu nhiên định kỳ.
+                    <Callout tone="success" title="Tự động khớp hai phía (A05-4)">
+                      {selected.conclusionNote}
                     </Callout>
                   )}
                   {selected.reconciliationMode === 'EXCEPTION_QUEUE' && (
-                    <Callout tone="warning" title="Cần quản lý xem xét và chốt">
+                    <Callout tone="warning" title="Đã chuyển Hàng chờ ngoại lệ (DISCREPANCY / I17)">
                       {selected.conclusionNote}
                     </Callout>
                   )}
                   {selected.reconciliationMode === 'PM_APPROVED' && (
-                    <Callout tone="info" title={`Quản lý đã chốt (${selected.concludedBy})`}>
+                    <Callout
+                      tone="info"
+                      title={`Quản lý đã chốt (${resolveUserName(selected.concludedBy)})`}
+                    >
                       {selected.conclusionNote}
                     </Callout>
                   )}
@@ -411,8 +493,8 @@ const K03ReconciliationPage: React.FC = () => {
                       value={observerType}
                       onChange={(e) => setObserverType(e.target.value as 'CUSTOMER' | 'WORKER')}
                       options={[
-                        { value: 'CUSTOMER', label: 'Khách hàng' },
-                        { value: 'WORKER', label: 'Người lao động' },
+                        { value: 'CUSTOMER', label: 'Khách hàng (EMPLOYER)' },
+                        { value: 'WORKER', label: 'Người lao động (WORKER)' },
                       ]}
                     />
                     <SelectInput
@@ -453,41 +535,60 @@ const K03ReconciliationPage: React.FC = () => {
                       onChange={(e) => setHasVerifiedEvidence(e.target.value)}
                       options={[
                         { value: 'true', label: 'Có bằng chứng xác minh' },
-                        { value: 'false', label: 'Chưa có (Chỉ tự khai)' },
+                        { value: 'false', label: 'Chưa có (Chỉ tự khai I17)' },
                       ]}
                     />
                     <TextInput
-                      label="Mã bằng chứng lưu trữ"
-                      value={evidenceId}
-                      onChange={(e) => setEvidenceId(e.target.value)}
-                      placeholder="EV-DX-..."
+                      label="Ngày hiệu lực việc làm (<= hạn mốc)"
+                      type="date"
+                      value={effectiveDate}
+                      onChange={(e) => setEffectiveDate(e.target.value)}
                     />
                   </div>
-                  <TextInput
-                    label="Người xác nhận"
-                    value={onBehalfOf}
-                    onChange={(e) => setOnBehalfOf(e.target.value)}
-                    placeholder="Tên đầu mối khách hàng hoặc người lao động..."
-                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <SelectInput
+                      label="Mã bằng chứng lưu trữ"
+                      value={effectiveEvidenceId}
+                      onChange={(e) => setEvidenceId(e.target.value)}
+                      options={[
+                        { value: '', label: 'Không đính kèm chứng từ' },
+                        ...selectedPersonEvidences.map((ev) => ({
+                          value: ev.evidenceId,
+                          label: `${ev.evidenceId} — ${ev.title}`,
+                        })),
+                      ]}
+                    />
+                    <TextInput
+                      label="Người xác nhận (on_behalf_of)"
+                      value={onBehalfOf}
+                      onChange={(e) => setOnBehalfOf(e.target.value)}
+                      placeholder="Tên đầu mối khách hàng hoặc NLĐ..."
+                    />
+                  </div>
                   <TextareaInput
                     label="Ghi chú"
                     value={obsNote}
                     onChange={(e) => setObsNote(e.target.value)}
                     placeholder="Nhập tóm tắt nội dung xác nhận..."
                   />
-                  {currentRole.readOnly ? (
-                    <LockedButton
-                      label="Lưu xác nhận"
-                      reason="Tài khoản hiện tại chỉ có quyền xem."
-                    />
-                  ) : (
+                  {canRecordObs ? (
                     <Button
                       className="w-full"
                       icon={<FileCheck className="w-4 h-4" />}
                       onClick={handleRecordObservation}
+                      disabled={submitting}
                     >
-                      Lưu xác nhận & Đối chiếu
+                      {submitting ? 'Đang ghi nhận...' : 'Lưu xác nhận & Đối chiếu'}
                     </Button>
+                  ) : (
+                    <LockedButton
+                      label="Lưu xác nhận"
+                      reason={
+                        currentRole.readOnly
+                          ? 'Tài khoản hiện tại chỉ có quyền xem.'
+                          : 'Vai trò hiện tại không có quyền ghi nhận quan sát mốc Dx.'
+                      }
+                    />
                   )}
                 </CardBody>
               </Card>
@@ -495,35 +596,44 @@ const K03ReconciliationPage: React.FC = () => {
               {/* Exception Manual Resolution */}
               <Card>
                 <CardHeader
-                  title="Chốt kết quả ngoại lệ"
-                  subtitle="Dùng khi hồ sơ cần xử lý hoặc thông tin hai phía chưa khớp"
+                  title="Chốt kết quả ngoại lệ (Maker-Checker)"
+                  subtitle="Dùng khi hồ sơ cần xử lý ngoại lệ hoặc điều chỉnh sau khi đã xuất hóa đơn"
                 />
                 <CardBody className="space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <SelectInput
-                      label="Kết quả xác nhận đi làm"
+                      label="Kết quả K03A (Tại KH gốc)"
                       value={manualK03a}
                       onChange={(e) => setManualK03a(e.target.value as MetricStatus)}
                       options={[
-                        { value: 'ACHIEVED', label: 'Xác nhận đạt' },
-                        { value: 'NOT_ACHIEVED', label: 'Xác nhận không đạt' },
+                        { value: 'ACHIEVED', label: 'Xác nhận đạt (ACHIEVED)' },
+                        { value: 'NOT_ACHIEVED', label: 'Không đạt (NOT_ACHIEVED)' },
                         { value: 'DISCREPANCY', label: 'Hai phía chưa khớp' },
                         { value: 'PENDING_VERIFICATION', label: 'Chờ xác minh' },
                         { value: 'NOT_APPLICABLE', label: 'Không áp dụng' },
                       ]}
                     />
                     <SelectInput
-                      label="Kết quả tình trạng việc làm"
+                      label="Kết quả K03B (Có việc làm)"
                       value={manualK03b}
                       onChange={(e) => setManualK03b(e.target.value as MetricStatus)}
                       options={[
-                        { value: 'ACHIEVED', label: 'Xác nhận đạt' },
-                        { value: 'NOT_ACHIEVED', label: 'Xác nhận không đạt' },
+                        { value: 'ACHIEVED', label: 'Xác nhận đạt (ACHIEVED)' },
+                        { value: 'NOT_ACHIEVED', label: 'Không đạt (NOT_ACHIEVED)' },
                         { value: 'PENDING_VERIFICATION', label: 'Chờ xác minh' },
                         { value: 'NOT_APPLICABLE', label: 'Không áp dụng' },
                       ]}
                     />
                   </div>
+                  <label className="inline-flex items-center gap-2 text-xs text-[#0F172A] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isCorrection}
+                      onChange={(e) => setIsCorrection(e.target.checked)}
+                      className="rounded border-[#CBD5E1]"
+                    />
+                    Điều chỉnh sau khi đã xuất hóa đơn (tự động tạo Charge Adjustment POST_INVOICE_CORRECTION)
+                  </label>
                   <TextareaInput
                     label="Lý do chốt kết quả"
                     required
@@ -536,8 +646,9 @@ const K03ReconciliationPage: React.FC = () => {
                       variant="primary"
                       className="w-full"
                       onClick={handleConcludeManual}
+                      disabled={submitting}
                     >
-                      Chốt kết quả đối chiếu
+                      {submitting ? 'Đang chốt kết quả...' : 'Chốt kết quả đối chiếu'}
                     </Button>
                   ) : (
                     <LockedButton
@@ -545,7 +656,7 @@ const K03ReconciliationPage: React.FC = () => {
                       reason={
                         currentRole.readOnly
                           ? 'Tài khoản hiện tại chỉ có quyền xem.'
-                          : 'Chỉ Quản lý vận hành hoặc Trưởng dự án được chốt kết quả ngoại lệ.'
+                          : 'Chỉ Đầu mối vận hành (ACT-03) hoặc Trưởng dự án (ACT-12) được chốt ngoại lệ.'
                       }
                     />
                   )}
