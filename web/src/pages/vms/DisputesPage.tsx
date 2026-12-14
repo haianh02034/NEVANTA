@@ -213,7 +213,7 @@ export const DisputesPage: React.FC = () => {
     if (!effectiveNewPersonId || !effectiveNewReqId || pids.length < 2) {
       setToast({
         ok: false,
-        text: 'Cần chọn Ứng viên, Đơn tuyển và ít nhất 2 Đối tác tranh chấp.',
+        text: 'Cần chọn ứng viên, đơn tuyển và ít nhất 2 đối tác tranh chấp.',
       });
       return;
     }
@@ -246,8 +246,8 @@ export const DisputesPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Tranh chấp nguồn ứng viên (UC-11 / UC-12)"
-        subtitle="Phân xử SLA 5–7 ngày (A04-4) khi nhiều đối tác giới thiệu 1 ứng viên, tạm giữ phí ON_HOLD và chuyển quyền sang Thương mại (UC-20)."
+        title="Xử lý trùng nguồn"
+        subtitle="Phân xử trong 5–7 ngày khi nhiều đối tác cùng gửi một ứng viên, tạm giữ phí liên quan và chuyển kết quả sang Tài chính."
         badge={{
           label: `${visibleDisputes.filter((d) => d.disputeStatus !== 'DECIDED').length} vụ đang mở`,
           tone: visibleDisputes.some((d) => d.disputeStatus !== 'DECIDED') ? 'danger' : 'success',
@@ -255,6 +255,7 @@ export const DisputesPage: React.FC = () => {
         actions={
           !currentRole.readOnly && canOpenRole ? (
             <Button
+              size="sm"
               variant="primary"
               disabled={busy}
               icon={<Plus className="w-4 h-4" />}
@@ -265,7 +266,7 @@ export const DisputesPage: React.FC = () => {
                 setOpenModal(true);
               }}
             >
-              Mở tranh chấp mới
+              Mở vụ xử lý mới
             </Button>
           ) : undefined
         }
@@ -275,7 +276,7 @@ export const DisputesPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           variant="hero"
-          label="Tranh chấp đang mở"
+          label="Vụ đang mở"
           value={
             visibleDisputes.filter(
               (d) => d.disputeStatus === 'OPENED' || d.disputeStatus === 'REOPENED'
@@ -286,7 +287,7 @@ export const DisputesPage: React.FC = () => {
         />
         <KpiCard
           variant="warning"
-          label="Chờ bằng chứng / Thẩm định"
+          label="Chờ bằng chứng"
           value={visibleDisputes.filter((d) => d.disputeStatus === 'PENDING_EVIDENCE').length}
           unit="vụ"
           icon={<Clock className="w-4 h-4" />}
@@ -295,11 +296,11 @@ export const DisputesPage: React.FC = () => {
           variant="danger"
           label="Khoản phí đang tạm giữ"
           value={onHoldChargesCount}
-          unit="khoản ON_HOLD"
+          unit="khoản"
           icon={<AlertTriangle className="w-4 h-4" />}
         />
         <KpiCard
-          label="Đã phân xử"
+          label="Đã chốt phân xử"
           value={visibleDisputes.filter((d) => d.disputeStatus === 'DECIDED').length}
           unit="vụ"
           icon={<CheckCircle2 className="w-4 h-4" />}
@@ -307,10 +308,8 @@ export const DisputesPage: React.FC = () => {
       </div>
 
       {onHoldChargesCount > 0 && (
-        <Callout tone="warning" title="Khoản phí đang được tạm giữ tự động">
-          Hiện có <strong>{onHoldChargesCount}</strong> khoản phí trả đối tác đang ở trạng thái{' '}
-          <strong>ON_HOLD</strong> do tranh chấp chưa kết thúc. Tài chính chưa thể lập lệnh chi cho
-          đến khi chốt phân xử.
+        <Callout tone="warning" title="Khoản phí đang được tạm giữ">
+          Hiện có <strong>{onHoldChargesCount}</strong> khoản phí trả đối tác đang tạm giữ do chưa chốt phân xử nguồn. Tài chính chỉ lập lệnh chi sau khi có kết quả.
         </Callout>
       )}
 
@@ -322,7 +321,7 @@ export const DisputesPage: React.FC = () => {
             rowKey={(d) => d.disputeId}
             selectedKey={selectedDispute?.disputeId}
             onSelectRow={(d) => setSelectedDisputeId(d.disputeId)}
-            sourceFooter="Danh sách vụ tranh chấp nguồn giữa các đối tác (SLA 5–7 ngày)"
+            sourceFooter="Danh sách vụ trùng nguồn giữa các đối tác (hạn xử lý 5–7 ngày)."
             columns={[
               {
                 key: 'id',
@@ -332,15 +331,15 @@ export const DisputesPage: React.FC = () => {
                     <p className="font-semibold text-[#0F172A]">
                       {personMap[d.personId]?.fullName ?? d.personId}
                     </p>
-                    <p className="text-xs text-[#64748B] font-mono">
-                      {d.disputeId} · {hubMap[d.hubId] ?? d.hubId}
+                    <p className="text-xs text-[#64748B]">
+                      {hubMap[d.hubId] ?? d.hubId}
                     </p>
                   </div>
                 ),
               },
               {
                 key: 'parties',
-                header: 'Các bên tranh chấp',
+                header: 'Các đối tác liên quan',
                 render: (d) => (
                   <div className="flex flex-wrap gap-1">
                     {d.claimPartnerIds.map((pid) => (
@@ -355,7 +354,7 @@ export const DisputesPage: React.FC = () => {
               },
               {
                 key: 'sla',
-                header: 'Hạn xử lý (SLA)',
+                header: 'Hạn xử lý',
                 render: (d) => {
                   const left = calcSlaDaysLeft(d.slaDueDate);
                   return (
@@ -365,12 +364,12 @@ export const DisputesPage: React.FC = () => {
                       </p>
                       <p className="text-xs text-[#64748B]">
                         {d.disputeStatus === 'DECIDED'
-                          ? 'Đã hoàn tất'
+                          ? 'Đã xong'
                           : left !== null && left < 0
                           ? `Quá hạn ${Math.abs(left)} ngày`
                           : left !== null
-                          ? `Còn ${left} ngày (SLA 5–7d)`
-                          : 'SLA 5–7 ngày'}
+                          ? `Còn ${left} ngày`
+                          : 'Trong hạn'}
                       </p>
                     </div>
                   );
@@ -390,13 +389,13 @@ export const DisputesPage: React.FC = () => {
           {selectedDispute ? (
             <Card>
               <CardHeader
-                title={`Tranh chấp — ${personMap[selectedDispute.personId]?.fullName ?? selectedDispute.personId}`}
-                subtitle={`Đơn tuyển: ${reqMap[selectedDispute.requisitionId]?.title ?? reqMap[selectedDispute.requisitionId]?.code ?? selectedDispute.requisitionId}`}
+                title={personMap[selectedDispute.personId]?.fullName ?? selectedDispute.personId}
+                subtitle={`Đơn tuyển: ${reqMap[selectedDispute.requisitionId]?.title ?? selectedDispute.requisitionId}`}
                 right={<L3StatusPill status={selectedDispute.disputeStatus} />}
               />
               <CardBody className="space-y-4">
                 <HighlightMetricBar
-                  label="Hạn xử lý SLA 5–7 ngày (A04-4)"
+                  label="Hạn xử lý (5–7 ngày)"
                   value={formatDateVn(selectedDispute.slaDueDate)}
                   sublabel={`Mở ngày ${formatDateVn(selectedDispute.openedAt)} · ${
                     selectedDispute.disputeStatus === 'DECIDED'
@@ -428,7 +427,7 @@ export const DisputesPage: React.FC = () => {
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-[#0F172A]">
-                              {p?.name ?? pid} ({pid})
+                              {p?.name ?? pid}
                             </span>
                             {isWinner ? (
                               <StatusPill label="Được công nhận nguồn" tone="success" />
@@ -437,8 +436,7 @@ export const DisputesPage: React.FC = () => {
                             )}
                           </div>
                           <p className="text-[#475569] text-[11px]">
-                            Ngày giới thiệu: {ref?.referredAt ? formatDateVn(ref.referredAt) : 'Chưa có'}{' '}
-                            · Chứng từ: {ref?.evidenceId ?? 'Chưa có'}
+                            Ngày giới thiệu: {ref?.referredAt ? formatDateVn(ref.referredAt) : 'Chưa có'}
                           </p>
                         </div>
                       );
@@ -451,7 +449,7 @@ export const DisputesPage: React.FC = () => {
                   currentRole.readOnly || !canDecideRole ? (
                     <LockedButton
                       label="Thẩm định / Chốt phân xử bị khóa"
-                      reason="Chỉ Anh Hữu (ACT-03) hoặc Trưởng dự án (ACT-12) được thẩm định & chốt phân xử."
+                      reason="Chỉ Đầu mối vận hành hoặc Trưởng dự án được thẩm định và chốt phân xử."
                     />
                   ) : (
                     <form
@@ -465,7 +463,7 @@ export const DisputesPage: React.FC = () => {
                         onChange={(e) => setWinnerPartnerId(e.target.value)}
                         options={selectedDispute.claimPartnerIds.map((pid) => ({
                           value: pid,
-                          label: `${partnerMap[pid]?.name ?? pid} (${pid})`,
+                          label: partnerMap[pid]?.name ?? pid,
                         }))}
                       />
                       <SelectInput
@@ -476,12 +474,12 @@ export const DisputesPage: React.FC = () => {
                           { value: '', label: 'Dùng chứng từ của lượt giới thiệu' },
                           ...evidences.map((ev) => ({
                             value: ev.evidenceId,
-                            label: `${ev.evidenceId} — ${ev.title}`,
+                            label: ev.title || ev.evidenceId,
                           })),
                         ]}
                       />
                       <TextareaInput
-                        label="Lý do thẩm định / phân xử"
+                        label="Lý do phân xử"
                         required
                         value={decisionReason}
                         onChange={(e) => setDecisionReason(e.target.value)}
@@ -495,7 +493,7 @@ export const DisputesPage: React.FC = () => {
                           icon={<ClipboardCheck className="w-4 h-4" />}
                           onClick={() => void handleAssess()}
                         >
-                          Thẩm định (ACT-03)
+                          Lưu thẩm định
                         </Button>
                         <Button
                           type="submit"
@@ -504,7 +502,7 @@ export const DisputesPage: React.FC = () => {
                           className="flex-1"
                           icon={<Scale className="w-4 h-4" />}
                         >
-                          {busy ? 'Đang chốt...' : 'Chốt phân xử (APPROVE)'}
+                          {busy ? 'Đang chốt...' : 'Chốt kết quả phân xử'}
                         </Button>
                       </div>
                     </form>
@@ -513,7 +511,7 @@ export const DisputesPage: React.FC = () => {
                   <div className="space-y-3">
                     <Callout tone="success" title="Đã chốt kết quả phân xử">
                       <p>
-                        Đối tác được công nhận nguồn:{' '}
+                        Đối tác được công nhận:{' '}
                         <strong>
                           {partnerMap[selectedDispute.winnerPartnerId ?? '']?.name ??
                             selectedDispute.winnerPartnerId}
@@ -536,7 +534,7 @@ export const DisputesPage: React.FC = () => {
                             icon={<Banknote className="w-3.5 h-3.5" />}
                             onClick={() => void handleTransferToCommercial()}
                           >
-                            Chuyển nguồn sang Thương mại (UC-12 → UC-20)
+                            Chuyển tính phí đối tác
                           </Button>
                         )}
                         {canDecideRole && (
@@ -547,7 +545,7 @@ export const DisputesPage: React.FC = () => {
                             icon={<RotateCcw className="w-3.5 h-3.5" />}
                             onClick={() => setReopenOpen(true)}
                           >
-                            Mở lại tranh chấp
+                            Mở lại xử lý
                           </Button>
                         )}
                       </div>
@@ -559,7 +557,7 @@ export const DisputesPage: React.FC = () => {
                 {disputeDecisions.length > 0 && (
                   <div className="pt-3 border-t border-[#E4EAF2] space-y-2">
                     <h4 className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
-                      Lịch sử quyết định quy nguồn ({disputeDecisions.length})
+                      Lịch sử quyết định ({disputeDecisions.length})
                     </h4>
                     {disputeDecisions.map((ad) => (
                       <div
@@ -567,16 +565,21 @@ export const DisputesPage: React.FC = () => {
                         className="rounded-lg border border-[#E4EAF2] bg-[#F8FAFC] p-2.5 text-xs space-y-0.5"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-mono font-semibold text-[#1D5CE5]">
-                            {ad.decisionId} (v{ad.decisionVersion})
+                          <span className="font-semibold text-[#1D5CE5]">
+                            Lần {ad.decisionVersion}
                           </span>
                           <span className="text-[#64748B] tabular-nums">
                             {formatDateVn(ad.decidedAt)}
                           </span>
                         </div>
                         <p className="text-[#0F172A]">
-                          Thắng nguồn: <strong>{ad.winnerPartnerId ?? ad.decision}</strong> · Người
-                          chốt: {resolveUserName(ad.decidedBy)}
+                          Công nhận:{' '}
+                          <strong>
+                            {ad.winnerPartnerId
+                              ? partnerMap[ad.winnerPartnerId]?.name ?? ad.winnerPartnerId
+                              : ad.decision}
+                          </strong>{' '}
+                          · Người chốt: {resolveUserName(ad.decidedBy)}
                         </p>
                         <p className="text-[#475569]">{ad.reason}</p>
                       </div>
@@ -588,7 +591,7 @@ export const DisputesPage: React.FC = () => {
                 <div className="pt-3 border-t border-[#E4EAF2] space-y-2">
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
-                      Khoản phí đối tác liên quan (UC-20)
+                      Khoản phí đối tác liên quan
                     </h4>
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D5CE5]">
                       Thanh toán phí <ArrowRight className="w-3 h-3" />
@@ -596,8 +599,7 @@ export const DisputesPage: React.FC = () => {
                   </div>
                   {relatedCharges.length === 0 ? (
                     <p className="text-xs text-[#64748B]">
-                      Chưa phát sinh khoản phí trả đối tác cho ứng viên này. Sau khi đạt D1 và chốt
-                      tranh chấp, bấm "Chuyển nguồn sang Thương mại" để tạo khoản phải trả.
+                      Chưa phát sinh khoản phí trả đối tác cho ứng viên này. Sau khi xác nhận đi làm và chốt phân xử, bấm &ldquo;Chuyển tính phí đối tác&rdquo;.
                     </p>
                   ) : (
                     relatedCharges.map((ch) => (
@@ -607,7 +609,7 @@ export const DisputesPage: React.FC = () => {
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-semibold text-[#0F172A] tabular-nums">
-                            {ch.chargeId} · {ch.amount.toLocaleString('vi-VN')} VNĐ ({ch.counterpartyName})
+                            {ch.counterpartyName} · {ch.amount.toLocaleString('vi-VN')} đ
                           </span>
                           <L3StatusPill status={ch.chargeStatus} />
                         </div>
@@ -623,7 +625,7 @@ export const DisputesPage: React.FC = () => {
           ) : (
             <Card>
               <CardBody className="text-center py-10 text-xs text-[#64748B]">
-                Chọn một vụ tranh chấp để xem chi tiết.
+                Chọn một vụ trùng nguồn để xem chi tiết.
               </CardBody>
             </Card>
           )}
@@ -634,28 +636,28 @@ export const DisputesPage: React.FC = () => {
       <Modal
         open={openModal}
         onClose={() => setOpenModal(false)}
-        title="Mở tranh chấp nguồn mới (UC-11)"
-        subtitle="Hệ thống tự động đặt hạn xử lý 7 ngày (SLA) và tạm giữ các khoản phí trả đối tác liên quan (ON_HOLD)."
+        title="Mở vụ xử lý trùng nguồn mới"
+        subtitle="Hệ thống tự động đặt hạn xử lý 7 ngày và tạm giữ các khoản phí trả đối tác liên quan."
         footer={
           <>
             <Button variant="secondary" disabled={busy} onClick={() => setOpenModal(false)}>
               Hủy
             </Button>
             <Button variant="primary" disabled={busy} onClick={(e) => void handleOpenDispute(e)}>
-              {busy ? 'Đang mở...' : 'Mở tranh chấp & Tạm giữ phí'}
+              {busy ? 'Đang mở...' : 'Mở xử lý & Tạm giữ phí'}
             </Button>
           </>
         }
       >
         <form onSubmit={(e) => void handleOpenDispute(e)} className="space-y-3.5">
           <SelectInput
-            label="Ứng viên tranh chấp"
+            label="Ứng viên"
             required
             value={effectiveNewPersonId}
             onChange={(e) => setNewPersonId(e.target.value)}
             options={persons.map((p) => ({
               value: p.personId,
-              label: `${p.fullName} (${p.code})`,
+              label: `${p.fullName} (${p.phoneMasked})`,
             }))}
           />
           <SelectInput
@@ -665,12 +667,12 @@ export const DisputesPage: React.FC = () => {
             onChange={(e) => setNewReqId(e.target.value)}
             options={requisitions.map((r) => ({
               value: r.requisitionId,
-              label: `${r.code} — ${r.title}`,
+              label: r.title,
             }))}
           />
           <div className="space-y-1.5">
             <p className="text-xs font-semibold text-[#475569]">
-              Chọn các đối tác tham gia tranh chấp (tối thiểu 2):
+              Chọn các đối tác liên quan (tối thiểu 2):
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
               {partners.map((p) => (
@@ -683,15 +685,13 @@ export const DisputesPage: React.FC = () => {
                     checked={newPartnerIds.includes(p.partnerId)}
                     onChange={() => togglePartnerInNew(p.partnerId)}
                   />
-                  <span>
-                    {p.name} ({p.code})
-                  </span>
+                  <span>{p.name}</span>
                 </label>
               ))}
             </div>
           </div>
           <TextInput
-            label="Lý do mở tranh chấp"
+            label="Lý do mở xử lý"
             required
             value={newReason}
             onChange={(e) => setNewReason(e.target.value)}
@@ -703,8 +703,8 @@ export const DisputesPage: React.FC = () => {
       <Modal
         open={reopenOpen}
         onClose={() => setReopenOpen(false)}
-        title={`Mở lại tranh chấp — ${selectedDispute?.disputeId ?? ''}`}
-        subtitle="Yêu cầu phê duyệt và ghi nhật ký kiểm toán khi mở lại vụ đã DECIDED."
+        title="Mở lại vụ xử lý trùng nguồn"
+        subtitle="Nhập lý do để mở lại hồ sơ đã chốt kết quả."
         footer={
           <>
             <Button variant="secondary" disabled={busy} onClick={() => setReopenOpen(false)}>
@@ -718,7 +718,7 @@ export const DisputesPage: React.FC = () => {
       >
         <form onSubmit={(e) => void handleReopen(e)} className="space-y-3">
           <TextareaInput
-            label="Lý do mở lại tranh chấp"
+            label="Lý do mở lại"
             required
             value={reopenReason}
             onChange={(e) => setReopenReason(e.target.value)}

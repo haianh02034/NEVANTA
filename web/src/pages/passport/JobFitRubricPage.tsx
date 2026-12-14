@@ -49,9 +49,15 @@ const GROUP_BADGE_MAP: Record<
   'MANDATORY' | 'PREFERRED' | 'MISSING_EVIDENCE',
   { label: string; tone: 'info' | 'success' | 'danger' }
 > = {
-  MANDATORY: { label: 'Bắt buộc (MANDATORY)', tone: 'info' },
-  PREFERRED: { label: 'Ưu tiên (PREFERRED)', tone: 'success' },
-  MISSING_EVIDENCE: { label: 'Thiếu / Loại trừ (MISSING_EVIDENCE)', tone: 'danger' },
+  MANDATORY: { label: 'Yêu cầu bắt buộc', tone: 'info' },
+  PREFERRED: { label: 'Điểm cộng ưu tiên', tone: 'success' },
+  MISSING_EVIDENCE: { label: 'Thiếu giấy tờ', tone: 'danger' },
+};
+
+const REC_LABELS: Record<string, string> = {
+  FIT: 'Phù hợp',
+  CONDITIONAL: 'Phù hợp có điều kiện',
+  NOT_FIT: 'Chưa phù hợp',
 };
 
 const JobFitRubricPage: React.FC = () => {
@@ -93,7 +99,7 @@ const JobFitRubricPage: React.FC = () => {
 
   // Create Rubric Modal
   const [createRubricOpen, setCreateRubricOpen] = useState(false);
-  const [newRubricName, setNewRubricName] = useState('Rubric 4 yếu tố Sản xuất SMT v2');
+  const [newRubricName, setNewRubricName] = useState('Thang điểm Sản xuất điện tử v2');
   const [newRubricVersion, setNewRubricVersion] = useState('v2.0');
   const [newJobCatalogCode, setNewJobCatalogCode] = useState(jobCatalog[0]?.jobCode ?? 'JOB-SMT-OP');
   const [newSkillW, setNewSkillW] = useState('25');
@@ -150,7 +156,7 @@ const JobFitRubricPage: React.FC = () => {
 
   const getJobCatalogLabel = (jobId: string) => {
     const j = jobCatalog.find((x) => x.jobId === jobId || x.jobCode === jobId);
-    return j ? `${j.jobCode} — ${j.jobName}` : jobId;
+    return j ? j.jobName : jobId;
   };
 
   const handleSelectRubric = (r: JobRubric) => {
@@ -166,7 +172,7 @@ const JobFitRubricPage: React.FC = () => {
   const handleRunWhitelist = async () => {
     const targetAppId = runAppId || visibleApps[0]?.applicationId || '';
     if (!targetAppId) {
-      setToast({ ok: false, text: 'Chưa có hồ sơ ứng tuyển hợp lệ trong Hub.' });
+      setToast({ ok: false, text: 'Chưa có hồ sơ ứng tuyển nào trong khu vực.' });
       return;
     }
     setSubmitting(true);
@@ -335,7 +341,7 @@ const JobFitRubricPage: React.FC = () => {
     },
     {
       key: 'whitelist',
-      header: 'Chứng từ loại trừ',
+      header: 'Giấy tờ loại trừ',
       align: 'center',
       render: (f) => (
         <StatusPill
@@ -354,13 +360,11 @@ const JobFitRubricPage: React.FC = () => {
   const rubricColumns: DataTableColumn<JobRubric>[] = [
     {
       key: 'job',
-      header: 'Vị trí công việc',
+      header: 'Thang điểm & Vị trí',
       render: (r) => (
         <div>
           <p className="font-semibold text-[#0F172A]">{r.jobTitle}</p>
-          <p className="text-xs text-[#64748B]">
-            Phiên bản {r.ruleVersion} · {r.jobCatalogCode || 'Chung'}
-          </p>
+          <p className="text-xs text-[#64748B]">Phiên bản {r.ruleVersion}</p>
         </div>
       ),
     },
@@ -368,7 +372,7 @@ const JobFitRubricPage: React.FC = () => {
       key: 'weights',
       header: 'Trọng số 4 yếu tố',
       render: (r) => (
-        <span className="text-xs font-mono tabular-nums text-[#475569]">
+        <span className="text-xs tabular-nums text-[#475569]">
           {r.skillWeight} / {r.effortWeight} / {r.responsibilityWeight} / {r.conditionWeight}
         </span>
       ),
@@ -389,26 +393,23 @@ const JobFitRubricPage: React.FC = () => {
   const jobValueColumns: DataTableColumn<JobValueScore>[] = [
     {
       key: 'jobId',
-      header: 'Vị trí danh mục',
+      header: 'Vị trí công việc',
       render: (j) => (
-        <div>
-          <p className="font-semibold text-[#0F172A]">{getJobCatalogLabel(j.jobId)}</p>
-          <p className="text-xs text-[#64748B] font-mono">{j.jobValueId} · Rubric {j.rubricId}</p>
-        </div>
+        <p className="font-semibold text-[#0F172A]">{getJobCatalogLabel(j.jobId)}</p>
       ),
     },
     {
       key: 'breakdown',
       header: 'Điểm 4 yếu tố',
       render: (j) => (
-        <span className="text-xs font-mono tabular-nums text-[#475569]">
-          KN {j.skillScore} / NL {j.effortScore} / TN {j.responsibilityScore} / ĐK {j.conditionScore}
+        <span className="text-xs tabular-nums text-[#475569]">
+          Kỹ năng {j.skillScore} · Nỗ lực {j.effortScore} · Trách nhiệm {j.responsibilityScore} · Điều kiện {j.conditionScore}
         </span>
       ),
     },
     {
       key: 'total',
-      header: 'Tổng giá trị công việc',
+      header: 'Tổng điểm',
       align: 'right',
       render: (j) => <span className="font-bold text-[#1D5CE5] tabular-nums">{j.totalScore}/100</span>,
     },
@@ -429,11 +430,6 @@ const JobFitRubricPage: React.FC = () => {
           <p className="text-xs text-[#64748B]">{getAppJdLabel(q.applicationId)}</p>
         </div>
       ),
-    },
-    {
-      key: 'rule',
-      header: 'Bộ tiêu chí',
-      render: (q) => <span className="text-xs text-[#475569]">{q.ruleSetVersion}</span>,
     },
     {
       key: 'completeness',
@@ -463,20 +459,20 @@ const JobFitRubricPage: React.FC = () => {
   const sandboxSteps: StepItem[] = [
     {
       id: 'draft',
-      title: '1. Soạn thảo bộ tiêu chí đánh giá (DRAFT)',
-      subtitle: 'Thiết lập 4 trọng số tổng bằng 100 và hiệu lực không chồng lấn.',
+      title: '1. Soạn bộ tiêu chí',
+      subtitle: 'Thiết lập 4 trọng số có tổng bằng 100 điểm.',
       state: 'done',
     },
     {
       id: 'sandbox',
-      title: '2. Chạy thử Sandbox (SANDBOX_TESTED)',
-      subtitle: 'Kiểm tra đảm bảo View Whitelist HC-04 loại 100% chứng cứ SUPPORT_ONLY/EXPIRED.',
+      title: '2. Chạy thử nghiệm',
+      subtitle: 'Kiểm tra loại trừ giấy tờ hỗ trợ và giấy tờ hết hạn.',
       state: activeRubric?.status === 'DRAFT' ? 'current' : 'done',
     },
     {
       id: 'approval',
-      title: '3. Trưởng dự án (ACT-12) phê duyệt (ACTIVE)',
-      subtitle: 'Kích hoạt áp dụng chính thức và kiểm tra ràng buộc không chồng lấn ngày.',
+      title: '3. Trưởng dự án phê duyệt',
+      subtitle: 'Kích hoạt áp dụng chính thức cho các lượt đánh giá mới.',
       state:
         activeRubric?.status === 'ACTIVE' || activeRubric?.status === 'APPROVED'
           ? 'done'
@@ -484,18 +480,18 @@ const JobFitRubricPage: React.FC = () => {
     },
     {
       id: 'audit',
-      title: '4. Tách biệt 3 bảng điểm (HC-04)',
-      subtitle: 'job_value_scores, job_fit_results và quality_results luôn lưu tách riêng độc lập.',
+      title: '4. Lưu tách biệt 3 bảng điểm',
+      subtitle: 'Điểm vị trí, độ phù hợp ứng viên và chất lượng tuyển dụng luôn độc lập.',
       state: 'done',
     },
   ];
 
   const tabItems = useMemo(
     () => [
-      { id: 'jobfit', label: '1. Độ phù hợp (Job Fit)', count: jobFitResults.length },
-      { id: 'rubric', label: '2. Rubric & Giá trị công việc', count: rubrics.length },
-      { id: 'sandbox', label: 'Quy tắc & Phiên bản' },
-      { id: 'quality', label: '3. Chất lượng tuyển dụng', count: qualityResults.length },
+      { id: 'jobfit', label: 'Độ phù hợp ứng viên', count: jobFitResults.length },
+      { id: 'rubric', label: 'Thang điểm công việc', count: rubrics.length },
+      { id: 'quality', label: 'Chất lượng hồ sơ', count: qualityResults.length },
+      { id: 'sandbox', label: 'Quy tắc chấm điểm' },
     ],
     [jobFitResults.length, rubrics.length, qualityResults.length]
   );
@@ -503,9 +499,8 @@ const JobFitRubricPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Đánh giá độ phù hợp, Rubric & Chất lượng"
-        subtitle="Tách biệt hoàn toàn 3 bảng điểm (Giá trị công việc, Độ phù hợp Job Fit qua View HC-04, và Chất lượng tuyển dụng)."
-        badge={{ label: 'Tách biệt 3 bảng điểm HC-04', tone: 'info' }}
+        title="Đánh giá độ phù hợp"
+        subtitle="Chấm điểm mức độ phù hợp của ứng viên theo giấy tờ hợp lệ, cấu hình thang điểm công việc và theo dõi chất lượng hồ sơ."
       />
 
       <Card>
@@ -523,16 +518,16 @@ const JobFitRubricPage: React.FC = () => {
               <div className="rounded-lg bg-[#F8FAFC] border border-[#E4EAF2] p-4 flex flex-col sm:flex-row sm:items-end gap-3">
                 <div className="flex-1">
                   <SelectInput
-                    label="Chọn hồ sơ ứng tuyển để chấm Job Fit (qua View Whitelist HC-04)"
+                    label="Chọn hồ sơ ứng tuyển để chấm điểm"
                     value={runAppId || visibleApps[0]?.applicationId || ''}
                     onChange={(e) => setRunAppId(e.target.value)}
                     options={
                       visibleApps.length > 0
                         ? visibleApps.map((a) => ({
                             value: a.applicationId,
-                            label: `${a.applicationId} · ${getPersonLabel(a.personId)} — ${getJdLabel(a.jdVersionId)}`,
+                            label: `${getPersonLabel(a.personId)} — ${getJdLabel(a.jdVersionId)}`,
                           }))
-                        : [{ value: '', label: 'Chưa có hồ sơ ứng tuyển trong Hub' }]
+                        : [{ value: '', label: 'Chưa có hồ sơ ứng tuyển trong khu vực' }]
                     }
                   />
                 </div>
@@ -542,15 +537,15 @@ const JobFitRubricPage: React.FC = () => {
                     onClick={handleRunWhitelist}
                     disabled={submitting || visibleApps.length === 0}
                   >
-                    {submitting ? 'Đang chấm...' : 'Chạy chấm Job Fit Whitelist'}
+                    {submitting ? 'Đang chấm...' : 'Chạy đánh giá phù hợp'}
                   </Button>
                 ) : (
                   <LockedButton
-                    label="Chạy đánh giá độ phù hợp"
+                    label="Chạy đánh giá phù hợp"
                     reason={
                       currentRole.readOnly
                         ? 'Tài khoản hiện tại chỉ có quyền xem.'
-                        : 'Chỉ Tuyển dụng, VMS, Đầu mối vận hành hoặc Trưởng dự án được chạy Job Fit.'
+                        : 'Chỉ Tuyển dụng, Quản trị nguồn, Đầu mối vận hành hoặc Trưởng dự án được chạy đánh giá.'
                     }
                     className="sm:w-56"
                   />
@@ -565,7 +560,7 @@ const JobFitRubricPage: React.FC = () => {
                     rowKey={(f) => f.fitId}
                     selectedKey={selectedFit?.fitId}
                     onSelectRow={(f) => setSelectedFitId(f.fitId)}
-                    sourceFooter="Bảng job_fit_results — Chỉ đọc chứng từ JOB_FIT_ELIGIBLE còn hạn từ v_job_fit_eligible_evidences"
+                    sourceFooter="Hệ thống chỉ tính điểm dựa trên giấy tờ hợp lệ đã xác minh và còn hạn."
                   />
                 </div>
 
@@ -573,31 +568,24 @@ const JobFitRubricPage: React.FC = () => {
                   {selectedFit ? (
                     <Card>
                       <CardHeader
-                        title={`Chi tiết Job Fit — ${getPersonLabel(selectedFit.personId)}`}
-                        subtitle={`${selectedFit.fitId} · ${getJdLabel(selectedFit.jdVersionId)}`}
+                        title={getPersonLabel(selectedFit.personId)}
+                        subtitle={getJdLabel(selectedFit.jdVersionId)}
                         right={<L3StatusPill status={selectedFit.recommendation} />}
                       />
                       <CardBody className="space-y-4">
                         <HighlightMetricBar
-                          label="Điểm phù hợp gốc (được bảo toàn khi xét lại)"
+                          label="Điểm phù hợp gốc"
                           sublabel={`Ngày chấm ${formatVnDate(selectedFit.assessedAt)}`}
                           value={`${selectedFit.totalScore} / 100`}
                         />
 
-                        <Callout tone="success" title="Kiểm tra View Whitelist HC-04">
-                          <p>
-                            Đã sử dụng <strong>{selectedFit.whitelistedEvidenceIds.length}</strong> chứng từ hợp lệ (
-                            {selectedFit.whitelistedEvidenceIds.length > 0
-                              ? selectedFit.whitelistedEvidenceIds.join(', ')
-                              : 'chưa có'}
-                            ) và tự động loại trừ <strong>{selectedFit.excludedEvidenceCount}</strong> tệp{' '}
-                            <code className="font-mono">SUPPORT_ONLY / RESTRICTED / UNCLASSIFIED / EXPIRED</code>.
-                          </p>
+                        <Callout tone="success" title="Kết quả lọc giấy tờ hợp lệ">
+                          Đã dùng <strong>{selectedFit.whitelistedEvidenceIds.length}</strong> giấy tờ hợp lệ và tự động loại trừ <strong>{selectedFit.excludedEvidenceCount}</strong> tệp hỗ trợ / hạn chế / hết hạn.
                         </Callout>
 
                         <div className="space-y-2">
                           <p className="text-xs font-semibold text-[#475569] uppercase tracking-wide">
-                            Chi tiết từng tiêu chí (MANDATORY / PREFERRED / MISSING_EVIDENCE)
+                            Chi tiết từng tiêu chí
                           </p>
                           {selectedFit.items.map((item) => {
                             const gBadge = GROUP_BADGE_MAP[item.group] ?? {
@@ -617,7 +605,7 @@ const JobFitRubricPage: React.FC = () => {
                                 <div className="min-w-0 flex-1 space-y-1">
                                   <div className="flex items-center justify-between gap-2 flex-wrap">
                                     <StatusPill label={gBadge.label} tone={gBadge.tone} />
-                                    <span className="text-xs font-mono font-semibold text-[#1D5CE5] tabular-nums">
+                                    <span className="text-xs font-semibold text-[#1D5CE5] tabular-nums">
                                       +{item.weight} điểm
                                     </span>
                                   </div>
@@ -642,11 +630,13 @@ const JobFitRubricPage: React.FC = () => {
 
                         {selectedFitReviews.length > 0 && (
                           <div className="rounded-lg border border-[#E4EAF2] bg-[#F8FAFC] p-3 space-y-1.5 text-xs">
-                            <p className="font-semibold text-[#0F172A]">Lịch sử xét lại Job Fit</p>
+                            <p className="font-semibold text-[#0F172A]">Lịch sử xét lại</p>
                             {selectedFitReviews.map((rv) => (
                               <div key={rv.reviewId} className="flex justify-between gap-2 text-[#475569]">
                                 <span>
-                                  v{rv.reviewVersion}: <strong>{rv.reviewResult}</strong> — {rv.reviewReason}
+                                  Lần {rv.reviewVersion}:{' '}
+                                  <strong>{REC_LABELS[rv.reviewResult] ?? rv.reviewResult}</strong> —{' '}
+                                  {rv.reviewReason}
                                 </span>
                                 <span className="text-[11px] text-[#64748B] shrink-0">
                                   {formatVnDate(rv.reviewedAt)}
@@ -658,18 +648,18 @@ const JobFitRubricPage: React.FC = () => {
 
                         <div className="pt-3 border-t border-[#E4EAF2] space-y-3">
                           <p className="text-xs font-semibold text-[#0F172A]">
-                            Xét lại kết quả đánh giá (UC-15 · Giữ nguyên điểm gốc)
+                            Xét lại kết quả (giữ nguyên điểm gốc)
                           </p>
                           <SelectInput
-                            label="Kết luận sau xét lại"
+                            label="Kết luận mới"
                             value={reviewRec}
                             onChange={(e) =>
                               setReviewRec(e.target.value as 'FIT' | 'CONDITIONAL' | 'NOT_FIT')
                             }
                             options={[
-                              { value: 'FIT', label: 'Phù hợp (FIT)' },
-                              { value: 'CONDITIONAL', label: 'Phù hợp có điều kiện (CONDITIONAL)' },
-                              { value: 'NOT_FIT', label: 'Chưa phù hợp (NOT_FIT)' },
+                              { value: 'FIT', label: 'Phù hợp' },
+                              { value: 'CONDITIONAL', label: 'Phù hợp có điều kiện' },
+                              { value: 'NOT_FIT', label: 'Chưa phù hợp' },
                             ]}
                           />
                           <TextareaInput
@@ -694,7 +684,7 @@ const JobFitRubricPage: React.FC = () => {
                               reason={
                                 currentRole.readOnly
                                   ? 'Tài khoản hiện tại chỉ có quyền xem.'
-                                  : 'Chỉ Đầu mối vận hành (ACT-03) hoặc Trưởng dự án (ACT-12) được xét lại Job Fit.'
+                                  : 'Chỉ Đầu mối vận hành hoặc Trưởng dự án được xét lại kết quả.'
                               }
                             />
                           )}
@@ -712,17 +702,17 @@ const JobFitRubricPage: React.FC = () => {
           {activeTab === 'rubric' && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <Callout tone="info" title="Tách biệt Job Value Rubric (UC-14) khỏi Job Fit & Quality">
-                  Bảng <code className="font-mono">job_rubrics</code> &amp;{' '}
-                  <code className="font-mono">job_value_scores</code> đánh giá giá trị công việc (4 yếu tố: Kỹ năng, Nỗ lực, Trách nhiệm, Điều kiện), không lẫn với hồ sơ cá nhân ứng viên.
-                </Callout>
+                <p className="text-xs text-[#64748B]">
+                  Thang điểm 4 yếu tố (Kỹ năng, Nỗ lực, Trách nhiệm, Điều kiện làm việc) dùng để đánh giá giá trị từng vị trí công việc.
+                </p>
                 {canEditRubric && (
                   <Button
+                    size="sm"
                     icon={<Plus className="w-4 h-4" />}
                     onClick={() => setCreateRubricOpen(true)}
                     disabled={submitting}
                   >
-                    Tạo Rubric mới
+                    Tạo thang điểm mới
                   </Button>
                 )}
               </div>
@@ -735,13 +725,13 @@ const JobFitRubricPage: React.FC = () => {
                     rowKey={(r) => r.rubricId}
                     selectedKey={activeRubric?.rubricId}
                     onSelectRow={handleSelectRubric}
-                    sourceFooter="Bảng job_rubrics — Trọng số 4 yếu tố phải bằng 100 và không chồng lấn hiệu lực khi ACTIVE"
+                    sourceFooter="Tổng trọng số 4 yếu tố phải bằng 100 điểm."
                   />
 
                   <Card>
                     <CardHeader
-                      title="Bảng điểm Giá trị công việc (job_value_scores)"
-                      subtitle="Chấm điểm vị trí trong Danh mục việc làm theo Rubric đang chọn"
+                      title="Bảng điểm giá trị công việc"
+                      subtitle="Chấm điểm vị trí theo thang điểm đang chọn"
                     />
                     <CardBody className="space-y-4">
                       {canEditRubric && activeRubric && (
@@ -750,7 +740,7 @@ const JobFitRubricPage: React.FC = () => {
                           className="rounded-lg bg-[#F8FAFC] border border-[#E4EAF2] p-3.5 space-y-3"
                         >
                           <p className="text-xs font-semibold text-[#0F172A]">
-                            Chấm điểm vị trí công việc mới theo {activeRubric.rubricId}
+                            Chấm điểm vị trí theo: {activeRubric.jobTitle}
                           </p>
                           <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
                             <div className="sm:col-span-2">
@@ -762,9 +752,9 @@ const JobFitRubricPage: React.FC = () => {
                                   jobCatalog.length > 0
                                     ? jobCatalog.map((j) => ({
                                         value: j.jobId,
-                                        label: `${j.jobCode} — ${j.jobName}`,
+                                        label: j.jobName,
                                       }))
-                                    : [{ value: 'JOB-01', label: 'JOB-01 — Công nhân sản xuất' }]
+                                    : [{ value: 'JOB-01', label: 'Công nhân sản xuất' }]
                                 }
                               />
                             </div>
@@ -802,7 +792,7 @@ const JobFitRubricPage: React.FC = () => {
                               icon={<ClipboardCheck className="w-3.5 h-3.5" />}
                               disabled={submitting}
                             >
-                              Lưu điểm Job Value
+                              Lưu điểm công việc
                             </Button>
                           </div>
                         </form>
@@ -812,7 +802,6 @@ const JobFitRubricPage: React.FC = () => {
                         columns={jobValueColumns}
                         data={jobValueScores}
                         rowKey={(j) => j.jobValueId}
-                        sourceFooter="Bảng job_value_scores (độc lập với job_fit_results và quality_results)"
                       />
                     </CardBody>
                   </Card>
@@ -822,16 +811,16 @@ const JobFitRubricPage: React.FC = () => {
                   {activeRubric && (
                     <Card>
                       <CardHeader
-                        title={`Cấu hình thang điểm — ${activeRubric.jobTitle}`}
-                        subtitle={`${activeRubric.rubricId} · Phiên bản ${activeRubric.ruleVersion}`}
+                        title={activeRubric.jobTitle}
+                        subtitle={`Phiên bản ${activeRubric.ruleVersion}`}
                         right={<L3StatusPill status={activeRubric.status} />}
                       />
                       <CardBody className="space-y-4">
                         <HighlightMetricBar
-                          label="Tổng trọng số 4 yếu tố (phải bằng 100)"
+                          label="Tổng trọng số 4 yếu tố"
                           sublabel={
                             weightSum === 100
-                              ? 'Hợp lệ — sẵn sàng lưu cấu hình'
+                              ? 'Hợp lệ — sẵn sàng lưu'
                               : `Đang lệch ${weightSum - 100 > 0 ? '+' : ''}${weightSum - 100} điểm`
                           }
                           value={`${weightSum} / 100`}
@@ -899,7 +888,7 @@ const JobFitRubricPage: React.FC = () => {
                               onClick={handleSaveWeights}
                               disabled={submitting || weightSum !== 100}
                             >
-                              Lưu trọng số 4 yếu tố (= 100)
+                              Lưu trọng số
                             </Button>
                             <div className="grid grid-cols-2 gap-2">
                               <Button
@@ -908,7 +897,7 @@ const JobFitRubricPage: React.FC = () => {
                                 onClick={() => handleSandboxTest(activeRubric.rubricId)}
                                 disabled={submitting}
                               >
-                                Chạy thử Sandbox
+                                Chạy thử
                               </Button>
                               {canApproveRubric ? (
                                 <Button
@@ -917,12 +906,12 @@ const JobFitRubricPage: React.FC = () => {
                                   onClick={() => handleApproveRubric(activeRubric.rubricId)}
                                   disabled={submitting || activeRubric.status === 'ACTIVE'}
                                 >
-                                  Duyệt kích hoạt
+                                  Duyệt áp dụng
                                 </Button>
                               ) : (
                                 <LockedButton
-                                  label="Duyệt kích hoạt"
-                                  reason="Chỉ Trưởng dự án (ACT-12) được duyệt kích hoạt Rubric."
+                                  label="Duyệt áp dụng"
+                                  reason="Chỉ Trưởng dự án được duyệt áp dụng thang điểm."
                                 />
                               )}
                             </div>
@@ -930,7 +919,7 @@ const JobFitRubricPage: React.FC = () => {
                         ) : (
                           <LockedButton
                             label="Lưu thang điểm"
-                            reason="Chỉ Đầu mối vận hành (ACT-03) hoặc Trưởng dự án (ACT-12) được sửa Rubric."
+                            reason="Chỉ Đầu mối vận hành hoặc Trưởng dự án được sửa thang điểm."
                           />
                         )}
                       </CardBody>
@@ -941,69 +930,15 @@ const JobFitRubricPage: React.FC = () => {
             </div>
           )}
 
-          {activeTab === 'sandbox' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              <div className="lg:col-span-7 space-y-4">
-                <Callout tone="info" title="Quy trình cập nhật bộ tiêu chí">
-                  Mọi thay đổi về cách tính điểm đều phải chạy thử trên hồ sơ mẫu và được Trưởng dự án (ACT-12) phê duyệt trước khi áp dụng chính thức. Phiên bản cũ vẫn được lưu lại để đối chiếu lịch sử.
-                </Callout>
-
-                <Card>
-                  <CardHeader
-                    title="Điều kiện chọn chứng từ và ngưỡng xếp loại"
-                    subtitle="Đang áp dụng cho mọi lượt đánh giá mới"
-                    right={<StatusPill label="Đang áp dụng" tone="success" />}
-                  />
-                  <CardBody className="space-y-3 text-[13px] text-[#475569]">
-                    <div className="rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] p-3.5 text-xs text-[#334155] space-y-1.5">
-                      <p className="font-semibold text-[#0F172A]">Chứng từ hợp lệ trên v_job_fit_eligible_evidences gồm:</p>
-                      <ul className="list-disc pl-4 space-y-1">
-                        <li>Thuộc nhóm <strong>JOB_FIT_ELIGIBLE</strong> (loại trừ 100% SUPPORT_ONLY, RESTRICTED, UNCLASSIFIED).</li>
-                        <li>Trạng thái xác minh là <strong>VERIFIED</strong>.</li>
-                        <li>Còn hiệu lực (<code className="font-mono">valid_to IS NULL OR valid_to &ge; CURRENT_DATE</code>).</li>
-                      </ul>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                      <div className="rounded-lg border border-[#E4EAF2] p-3">
-                        <p className="text-xs text-[#64748B]">Phù hợp (FIT)</p>
-                        <p className="text-lg font-bold text-[#15803D] tabular-nums mt-0.5">&ge; 80 điểm</p>
-                      </div>
-                      <div className="rounded-lg border border-[#E4EAF2] p-3">
-                        <p className="text-xs text-[#64748B]">Phù hợp có điều kiện</p>
-                        <p className="text-lg font-bold text-[#A16207] tabular-nums mt-0.5">65 – 79 điểm</p>
-                      </div>
-                      <div className="rounded-lg border border-[#E4EAF2] p-3">
-                        <p className="text-xs text-[#64748B]">Chưa phù hợp</p>
-                        <p className="text-lg font-bold text-[#C92A3E] tabular-nums mt-0.5">&lt; 65 điểm</p>
-                      </div>
-                    </div>
-                  </CardBody>
-                </Card>
-              </div>
-
-              <div className="lg:col-span-5">
-                <Card>
-                  <CardHeader
-                    title="Lộ trình ban hành bộ tiêu chí"
-                    subtitle="Các bước kiểm duyệt trước khi áp dụng chính thức"
-                    right={<Sparkles className="w-4 h-4 text-[#1D5CE5]" />}
-                  />
-                  <CardBody>
-                    <VerticalStepper steps={sandboxSteps} />
-                  </CardBody>
-                </Card>
-              </div>
-            </div>
-          )}
-
           {activeTab === 'quality' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <Callout tone="info" title="Đánh giá chất lượng tuyển dụng (UC-35)">
-                  Bảng <code className="font-mono">quality_results</code> đo lường độ đầy đủ hồ sơ &amp; tuân thủ SLA tuyển dụng, tách biệt hoàn toàn với điểm Job Fit ứng viên.
-                </Callout>
+                <p className="text-xs text-[#64748B]">
+                  Theo dõi độ đầy đủ hồ sơ và tỷ lệ xử lý đúng hạn trong quy trình tuyển dụng.
+                </p>
                 {canRunJobFit && (
                   <Button
+                    size="sm"
                     icon={<Plus className="w-4 h-4" />}
                     onClick={() => {
                       setQAppId(visibleApps[0]?.applicationId ?? '');
@@ -1011,7 +946,7 @@ const JobFitRubricPage: React.FC = () => {
                     }}
                     disabled={submitting}
                   >
-                    Ghi nhận kết quả chất lượng
+                    Ghi nhận chất lượng
                   </Button>
                 )}
               </div>
@@ -1019,7 +954,7 @@ const JobFitRubricPage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="rounded-xl border border-[#D6E4FF] bg-[#EEF4FF] p-4 flex items-center justify-between">
                   <div>
-                    <p className="text-xs font-semibold text-[#1646B8]">Độ đầy đủ hồ sơ trung bình</p>
+                    <p className="text-xs font-semibold text-[#1646B8]">Đủ hồ sơ trung bình</p>
                     <p className="text-2xl font-bold text-[#1D5CE5] tabular-nums mt-1">
                       {qualityResults.length
                         ? Math.round(
@@ -1034,7 +969,7 @@ const JobFitRubricPage: React.FC = () => {
                 </div>
                 <div className="rounded-xl border border-[#E4EAF2] bg-white p-4 flex items-center justify-between">
                   <div>
-                    <p className="text-xs font-semibold text-[#475569]">Tỷ lệ xử lý đúng hạn</p>
+                    <p className="text-xs font-semibold text-[#475569]">Xử lý đúng hạn</p>
                     <p className="text-2xl font-bold text-[#0F172A] tabular-nums mt-1">
                       {qualityResults.length
                         ? Math.round(
@@ -1063,8 +998,62 @@ const JobFitRubricPage: React.FC = () => {
                 columns={qualityColumns}
                 data={qualityResults}
                 rowKey={(q) => q.qualityResultId}
-                sourceFooter="Bảng quality_results — Kết quả đánh giá chất lượng quy trình tuyển dụng"
               />
+            </div>
+          )}
+
+          {activeTab === 'sandbox' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-7 space-y-4">
+                <Callout tone="info" title="Quy trình cập nhật bộ tiêu chí">
+                  Mọi thay đổi về cách tính điểm đều phải chạy thử trên hồ sơ mẫu và được Trưởng dự án phê duyệt trước khi áp dụng chính thức.
+                </Callout>
+
+                <Card>
+                  <CardHeader
+                    title="Điều kiện chọn giấy tờ & Ngưỡng xếp loại"
+                    subtitle="Áp dụng cho mọi lượt đánh giá mới"
+                    right={<StatusPill label="Đang áp dụng" tone="success" />}
+                  />
+                  <CardBody className="space-y-3 text-[13px] text-[#475569]">
+                    <div className="rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] p-3.5 text-xs text-[#334155] space-y-1.5">
+                      <p className="font-semibold text-[#0F172A]">Giấy tờ được tính điểm cần đáp ứng đủ:</p>
+                      <ul className="list-disc pl-4 space-y-1">
+                        <li>Thuộc nhóm <strong>Dùng đánh giá phù hợp</strong> (loại trừ giấy tờ hỗ trợ và hồ sơ hạn chế).</li>
+                        <li>Đã được <strong>xác minh</strong> bởi bộ phận phụ trách.</li>
+                        <li>Còn hiệu lực tính đến ngày chấm điểm.</li>
+                      </ul>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                      <div className="rounded-lg border border-[#E4EAF2] p-3">
+                        <p className="text-xs text-[#64748B]">Phù hợp</p>
+                        <p className="text-lg font-bold text-[#15803D] tabular-nums mt-0.5">&ge; 80 điểm</p>
+                      </div>
+                      <div className="rounded-lg border border-[#E4EAF2] p-3">
+                        <p className="text-xs text-[#64748B]">Phù hợp có điều kiện</p>
+                        <p className="text-lg font-bold text-[#A16207] tabular-nums mt-0.5">65 – 79 điểm</p>
+                      </div>
+                      <div className="rounded-lg border border-[#E4EAF2] p-3">
+                        <p className="text-xs text-[#64748B]">Chưa phù hợp</p>
+                        <p className="text-lg font-bold text-[#C92A3E] tabular-nums mt-0.5">&lt; 65 điểm</p>
+                      </div>
+                    </div>
+                  </CardBody>
+                </Card>
+              </div>
+
+              <div className="lg:col-span-5">
+                <Card>
+                  <CardHeader
+                    title="Lộ trình ban hành"
+                    subtitle="Các bước duyệt trước khi áp dụng"
+                    right={<Sparkles className="w-4 h-4 text-[#1D5CE5]" />}
+                  />
+                  <CardBody>
+                    <VerticalStepper steps={sandboxSteps} />
+                  </CardBody>
+                </Card>
+              </div>
             </div>
           )}
         </CardBody>
@@ -1074,22 +1063,22 @@ const JobFitRubricPage: React.FC = () => {
       <Modal
         open={createRubricOpen}
         onClose={() => setCreateRubricOpen(false)}
-        title="Tạo Rubric 4 yếu tố mới"
-        subtitle="Tổng trọng số 4 yếu tố phải bằng đúng 100. Rubric mới tạo ở trạng thái DRAFT."
+        title="Tạo thang điểm 4 yếu tố mới"
+        subtitle="Tổng trọng số 4 yếu tố phải bằng đúng 100 điểm."
         footer={
           <>
             <Button variant="secondary" onClick={() => setCreateRubricOpen(false)}>
               Hủy
             </Button>
             <Button onClick={handleCreateRubric} disabled={submitting}>
-              {submitting ? 'Đang tạo...' : 'Tạo Rubric DRAFT'}
+              {submitting ? 'Đang tạo...' : 'Tạo bản nháp'}
             </Button>
           </>
         }
       >
         <form onSubmit={handleCreateRubric} className="space-y-3">
           <TextInput
-            label="Tên bộ tiêu chí"
+            label="Tên thang điểm"
             required
             value={newRubricName}
             onChange={(e) => setNewRubricName(e.target.value)}
@@ -1102,13 +1091,13 @@ const JobFitRubricPage: React.FC = () => {
               onChange={(e) => setNewRubricVersion(e.target.value)}
             />
             <SelectInput
-              label="Mã công việc"
+              label="Nghề áp dụng"
               value={newJobCatalogCode}
               onChange={(e) => setNewJobCatalogCode(e.target.value)}
               options={
                 jobCatalog.length > 0
-                  ? jobCatalog.map((j) => ({ value: j.jobCode, label: `${j.jobCode} — ${j.jobName}` }))
-                  : [{ value: 'JOB-SMT-OP', label: 'JOB-SMT-OP' }]
+                  ? jobCatalog.map((j) => ({ value: j.jobCode, label: j.jobName }))
+                  : [{ value: 'JOB-SMT-OP', label: 'Công nhân sản xuất' }]
               }
             />
             <TextInput
@@ -1156,15 +1145,15 @@ const JobFitRubricPage: React.FC = () => {
       <Modal
         open={qualityModalOpen}
         onClose={() => setQualityModalOpen(false)}
-        title="Ghi nhận kết quả chất lượng tuyển dụng"
-        subtitle="Lưu đánh giá độ đầy đủ hồ sơ & SLA vào bảng quality_results (UC-35)."
+        title="Ghi nhận chất lượng hồ sơ"
+        subtitle="Đánh giá độ đầy đủ giấy tờ và tiến độ xử lý hồ sơ tuyển dụng."
         footer={
           <>
             <Button variant="secondary" onClick={() => setQualityModalOpen(false)}>
               Hủy
             </Button>
             <Button onClick={handleRecordQuality} disabled={submitting}>
-              {submitting ? 'Đang lưu...' : 'Lưu kết quả chất lượng'}
+              {submitting ? 'Đang lưu...' : 'Lưu đánh giá'}
             </Button>
           </>
         }
@@ -1177,7 +1166,7 @@ const JobFitRubricPage: React.FC = () => {
             onChange={(e) => setQAppId(e.target.value)}
             options={visibleApps.map((a) => ({
               value: a.applicationId,
-              label: `${a.applicationId} · ${getPersonLabel(a.personId)}`,
+              label: `${getPersonLabel(a.personId)} — ${getJdLabel(a.jdVersionId)}`,
             }))}
           />
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1190,7 +1179,7 @@ const JobFitRubricPage: React.FC = () => {
               onChange={(e) => setQDocComp(e.target.value)}
             />
             <TextInput
-              label="Tuân thủ SLA (%)"
+              label="Đúng hạn xử lý (%)"
               type="number"
               min={0}
               max={100}
@@ -1198,7 +1187,7 @@ const JobFitRubricPage: React.FC = () => {
               onChange={(e) => setQSlaComp(e.target.value)}
             />
             <SelectInput
-              label="Xếp loại tổng thể"
+              label="Xếp loại"
               value={qGrade}
               onChange={(e) => setQGrade(e.target.value as 'A' | 'B' | 'C')}
               options={[

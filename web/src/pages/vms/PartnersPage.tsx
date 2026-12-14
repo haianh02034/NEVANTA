@@ -38,6 +38,11 @@ const formatDateVn = (iso?: string): string => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 };
 
+const PAYMENT_TERM_LABELS: Record<string, string> = {
+  D1_CONFIRMED: 'Khi xác nhận đi làm',
+  D30_CONFIRMED: 'Khi đủ 30 ngày làm việc',
+};
+
 export const PartnersPage: React.FC = () => {
   const {
     currentRole,
@@ -73,7 +78,7 @@ export const PartnersPage: React.FC = () => {
   const [npEffFrom, setNpEffFrom] = useState('2027-01-01');
   const [npEffTo, setNpEffTo] = useState('2027-12-31');
 
-  // Modal 2: Add Partner Term (checks excl_partner_terms_no_overlap)
+  // Modal 2: Add Partner Term
   const [termModal, setTermModal] = useState(false);
   const [termFeeRate, setTermFeeRate] = useState('550000');
   const [termEffFrom, setTermEffFrom] = useState('2027-04-01');
@@ -91,7 +96,7 @@ export const PartnersPage: React.FC = () => {
   const [refAllocId, setRefAllocId] = useState('');
   const [refPersonId, setRefPersonId] = useState('');
   const [refEvidenceId, setRefEvidenceId] = useState('');
-  const [refIntakePoint, setRefIntakePoint] = useState('VMS_INTERNAL');
+  const [refIntakePoint, setRefIntakePoint] = useState('Nội bộ');
 
   const hubMap = useMemo(() => Object.fromEntries(hubs.map((h) => [h.hubId, h.name])), [hubs]);
   const reqMap = useMemo(
@@ -153,7 +158,7 @@ export const PartnersPage: React.FC = () => {
   const canAllocate = ['ACT-02', 'ACT-06', 'ACT-12'].includes(currentRole.roleId);
   const canRefer = ['ACT-06', 'ACT-02', 'ACT-12'].includes(currentRole.roleId);
 
-  const formatVnd = (n: number) => `${n.toLocaleString('vi-VN')} VNĐ`;
+  const formatVnd = (n: number) => `${n.toLocaleString('vi-VN')} đ`;
 
   const handleCreatePartnerWithTerm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -217,7 +222,7 @@ export const PartnersPage: React.FC = () => {
     if (!selectedPartner) return;
     const reqId = allocReqId || visibleOpenReqs[0]?.requisitionId || '';
     if (!reqId) {
-      setToast({ ok: false, text: 'Không có đơn tuyển OPEN trong phạm vi Hub để phân bổ.' });
+      setToast({ ok: false, text: 'Không có đơn tuyển đang mở trong khu vực để giao chỉ tiêu.' });
       return;
     }
     setBusy(true);
@@ -241,7 +246,7 @@ export const PartnersPage: React.FC = () => {
     const personId = refPersonId || visiblePersons[0]?.personId || '';
     const evidenceId = refEvidenceId.trim() || evidences[0]?.evidenceId || 'EVD-VMS-01';
     if (!allocationId || !personId) {
-      setToast({ ok: false, text: 'Vui lòng chọn Phân bổ và Ứng viên cần giới thiệu.' });
+      setToast({ ok: false, text: 'Vui lòng chọn đơn tuyển và ứng viên cần giới thiệu.' });
       return;
     }
     setBusy(true);
@@ -268,27 +273,24 @@ export const PartnersPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Đối tác cung ứng (UC-10 / UC-11)"
-        subtitle="Quản lý đối tác nội bộ, điều khoản không chồng lấn thời gian, phân bổ chỉ tiêu và ghi nhận giới thiệu ứng viên."
+        title="Đối tác cung ứng"
+        subtitle="Quản lý đối tác nguồn tuyển, mức phí nhận việc, giao chỉ tiêu và ghi nhận ứng viên giới thiệu."
         actions={
-          !currentRole.readOnly ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {canManagePartnerTerms && (
-                <Button
-                  variant="primary"
-                  disabled={busy}
-                  icon={<Plus className="w-4 h-4" />}
-                  onClick={() => {
-                    setNpCode('');
-                    setNpName('');
-                    setNpHubId(hubs[0]?.hubId ?? 'HUB-DHP');
-                    setNewPartnerModal(true);
-                  }}
-                >
-                  Thêm đối tác & Điều khoản
-                </Button>
-              )}
-            </div>
+          !currentRole.readOnly && canManagePartnerTerms ? (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={busy}
+              icon={<Plus className="w-4 h-4" />}
+              onClick={() => {
+                setNpCode('');
+                setNpName('');
+                setNpHubId(hubs[0]?.hubId ?? 'HUB-DHP');
+                setNewPartnerModal(true);
+              }}
+            >
+              Thêm đối tác mới
+            </Button>
           ) : undefined
         }
       />
@@ -303,7 +305,7 @@ export const PartnersPage: React.FC = () => {
           icon={<Handshake className="w-4 h-4" />}
         />
         <KpiCard
-          label="Đơn đang phân bổ"
+          label="Đơn đang giao chỉ tiêu"
           value={allocations.filter((a) => a.status === 'OPEN' && isHubVisible(a.hubId)).length}
           unit="đơn"
           icon={<Share2 className="w-4 h-4" />}
@@ -317,7 +319,7 @@ export const PartnersPage: React.FC = () => {
       </div>
 
       {lastWarning && (
-        <Callout tone="warning" title="Thông báo nghiệp vụ VMS (UC-10 / UC-11)">
+        <Callout tone="warning" title="Lưu ý nghiệp vụ">
           <div className="flex items-start gap-2 text-xs">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{lastWarning}</span>
@@ -328,14 +330,14 @@ export const PartnersPage: React.FC = () => {
       <FilterBar
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Tìm theo tên hoặc mã đối tác..."
+        searchPlaceholder="Tìm theo tên đối tác..."
       >
         <SelectInput
           value={hubFilter}
           onChange={(e) => setHubFilter(e.target.value)}
           className="w-full sm:w-48"
           options={[
-            { value: 'ALL', label: 'Tất cả Hub' },
+            { value: 'ALL', label: 'Tất cả khu vực' },
             ...hubs.map((h) => ({ value: h.hubId, label: h.name })),
           ]}
         />
@@ -349,7 +351,7 @@ export const PartnersPage: React.FC = () => {
             rowKey={(p) => p.partnerId}
             selectedKey={selectedPartner?.partnerId}
             onSelectRow={(p) => setSelectedPartnerId(p.partnerId)}
-            sourceFooter="Danh sách đối tác cung ứng lao động (VMS nội bộ A04-3)"
+            sourceFooter="Chọn một đối tác để xem điều khoản phí, chỉ tiêu và danh sách ứng viên đã giới thiệu."
             columns={[
               {
                 key: 'partner',
@@ -358,7 +360,7 @@ export const PartnersPage: React.FC = () => {
                   <div>
                     <p className="font-semibold text-[#0F172A]">{p.name}</p>
                     <p className="text-xs text-[#64748B]">
-                      {p.code} · Điều khoản {p.termVersion}
+                      {p.hubIds.map((id) => hubMap[id] ?? id).join(', ')}
                     </p>
                   </div>
                 ),
@@ -414,12 +416,12 @@ export const PartnersPage: React.FC = () => {
             <Card>
               <CardHeader
                 title={selectedPartner.name}
-                subtitle={`Mã ${selectedPartner.code} · Điều khoản ${selectedPartner.termVersion} · Đánh giá ${selectedPartner.qualityRating}/5.0`}
+                subtitle={`Đánh giá ${selectedPartner.qualityRating}/5.0`}
                 right={<L3StatusPill status={selectedPartner.status} />}
               />
               <CardBody className="space-y-4">
                 <HighlightMetricBar
-                  label="Mức phí nhận việc theo thỏa thuận"
+                  label="Mức phí nhận việc"
                   value={formatVnd(selectedPartner.d1FeeAmount)}
                   sublabel={`Năng lực cam kết: ${selectedPartner.monthlyCapacity} lao động/tháng`}
                 />
@@ -433,7 +435,7 @@ export const PartnersPage: React.FC = () => {
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <h4 className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
-                      Điều khoản hiệu lực (partner_terms)
+                      Điều khoản phí
                     </h4>
                     {!currentRole.readOnly && canManagePartnerTerms && (
                       <Button
@@ -458,10 +460,10 @@ export const PartnersPage: React.FC = () => {
                         >
                           <div>
                             <p className="font-semibold text-[#0F172A] tabular-nums">
-                              v{t.versionNo} · {formatVnd(t.feeRate)} ({t.paymentTerms})
+                              {formatVnd(t.feeRate)} · {PAYMENT_TERM_LABELS[t.paymentTerms] ?? t.paymentTerms}
                             </p>
                             <p className="text-[#64748B] tabular-nums mt-0.5">
-                              {formatDateVn(t.effectiveFrom)} →{' '}
+                              {formatDateVn(t.effectiveFrom)} –{' '}
                               {t.effectiveTo ? formatDateVn(t.effectiveTo) : 'Không thời hạn'}
                             </p>
                           </div>
@@ -489,14 +491,14 @@ export const PartnersPage: React.FC = () => {
                           setAllocModal(true);
                         }}
                       >
-                        Phân đơn
+                        Giao chỉ tiêu
                       </Button>
                     )}
                   </div>
                   <div className="space-y-2">
                     {partnerAllocations.length === 0 ? (
                       <p className="text-xs text-[#64748B]">
-                        Chưa có chỉ tiêu phân bổ trong khu vực này.
+                        Chưa có chỉ tiêu nào trong khu vực này.
                       </p>
                     ) : (
                       partnerAllocations.map((al) => (
@@ -506,13 +508,10 @@ export const PartnersPage: React.FC = () => {
                         >
                           <div>
                             <p className="font-semibold text-[#0F172A]">
-                              {reqMap[al.requisitionId]?.title ??
-                                reqMap[al.requisitionId]?.code ??
-                                al.requisitionId}
+                              {reqMap[al.requisitionId]?.title ?? al.requisitionId}
                             </p>
                             <p className="text-[#64748B] tabular-nums mt-0.5">
-                              {al.allocationId} · Đã giới thiệu:{' '}
-                              <strong>{al.referredCount}</strong> / {al.targetQuota} người
+                              Đã giới thiệu: <strong>{al.referredCount}</strong> / {al.targetQuota} người
                             </p>
                           </div>
                           <L3StatusPill status={al.status} />
@@ -559,8 +558,7 @@ export const PartnersPage: React.FC = () => {
                               {personMap[ref.personId]?.fullName ?? ref.personId}
                             </p>
                             <p className="text-[#64748B] text-[11px] mt-0.5">
-                              Ngày giới thiệu: {formatDateVn(ref.referredAt)} · Chứng từ:{' '}
-                              {ref.evidenceId}
+                              Ngày giới thiệu: {formatDateVn(ref.referredAt)}
                             </p>
                           </div>
                           <L3StatusPill status={ref.attributionStatus} />
@@ -592,8 +590,8 @@ export const PartnersPage: React.FC = () => {
       <Modal
         open={newPartnerModal}
         onClose={() => setNewPartnerModal(false)}
-        title="Tạo đối tác cung ứng & Điều khoản ban đầu (UC-10)"
-        subtitle="Lưu đối tác và kích hoạt điều khoản phí D1 qua rpc_create_partner_term."
+        title="Thêm đối tác cung ứng mới"
+        subtitle="Thiết lập thông tin đối tác và mức phí nhận việc ban đầu."
         size="lg"
         footer={
           <>
@@ -605,7 +603,7 @@ export const PartnersPage: React.FC = () => {
               disabled={busy}
               onClick={(e) => void handleCreatePartnerWithTerm(e)}
             >
-              {busy ? 'Đang tạo...' : 'Tạo đối tác & Điều khoản'}
+              {busy ? 'Đang lưu...' : 'Lưu đối tác'}
             </Button>
           </>
         }
@@ -613,18 +611,18 @@ export const PartnersPage: React.FC = () => {
         <form onSubmit={(e) => void handleCreatePartnerWithTerm(e)} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <TextInput
-              label="Mã đối tác"
+              label="Mã đối tác (tùy chọn)"
               value={npCode}
               onChange={(e) => setNpCode(e.target.value)}
-              placeholder="DT-C (tự sinh nếu trống)"
+              placeholder="Tự sinh nếu để trống"
             />
             <SelectInput
               label="Hạng đối tác"
               value={npTier}
               onChange={(e) => setNpTier(e.target.value as 'STRATEGIC' | 'STANDARD')}
               options={[
-                { value: 'STANDARD', label: 'Tiêu chuẩn (STANDARD)' },
-                { value: 'STRATEGIC', label: 'Chiến lược (STRATEGIC)' },
+                { value: 'STANDARD', label: 'Tiêu chuẩn' },
+                { value: 'STRATEGIC', label: 'Chiến lược' },
               ]}
             />
           </div>
@@ -637,7 +635,7 @@ export const PartnersPage: React.FC = () => {
           />
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <SelectInput
-              label="Hub hoạt động"
+              label="Khu vực hoạt động"
               value={npHubId}
               onChange={(e) => setNpHubId(e.target.value)}
               options={hubs.map((h) => ({ value: h.hubId, label: h.name }))}
@@ -649,7 +647,7 @@ export const PartnersPage: React.FC = () => {
               onChange={(e) => setNpCapacity(e.target.value)}
             />
             <TextInput
-              label="Phí D1 (VNĐ)"
+              label="Phí nhận việc (đ)"
               type="number"
               required
               value={npFeeRate}
@@ -674,19 +672,19 @@ export const PartnersPage: React.FC = () => {
         </form>
       </Modal>
 
-      {/* Modal 2: Add Partner Term (Overlap-guarded) */}
+      {/* Modal 2: Add Partner Term */}
       <Modal
         open={termModal}
         onClose={() => setTermModal(false)}
         title={`Thêm điều khoản phí — ${selectedPartner?.name ?? ''}`}
-        subtitle="Ràng buộc DB excl_partner_terms_no_overlap tự động chặn khoảng thời gian chồng lấn."
+        subtitle="Thời gian hiệu lực không được trùng với điều khoản đang áp dụng."
         footer={
           <>
             <Button variant="secondary" disabled={busy} onClick={() => setTermModal(false)}>
               Hủy
             </Button>
             <Button variant="primary" disabled={busy} onClick={(e) => void handleAddTerm(e)}>
-              {busy ? 'Đang lưu...' : 'Kích hoạt điều khoản'}
+              {busy ? 'Đang lưu...' : 'Lưu điều khoản'}
             </Button>
           </>
         }
@@ -694,16 +692,20 @@ export const PartnersPage: React.FC = () => {
         <form onSubmit={(e) => void handleAddTerm(e)} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <TextInput
-              label="Mức phí D1 (VNĐ)"
+              label="Mức phí nhận việc (đ)"
               type="number"
               required
               value={termFeeRate}
               onChange={(e) => setTermFeeRate(e.target.value)}
             />
-            <TextInput
+            <SelectInput
               label="Điều kiện thanh toán"
               value={termPaymentTerms}
               onChange={(e) => setTermPaymentTerms(e.target.value)}
+              options={[
+                { value: 'D1_CONFIRMED', label: 'Khi xác nhận đi làm' },
+                { value: 'D30_CONFIRMED', label: 'Khi đủ 30 ngày làm việc' },
+              ]}
             />
             <TextInput
               label="Hiệu lực từ"
@@ -713,7 +715,7 @@ export const PartnersPage: React.FC = () => {
               onChange={(e) => setTermEffFrom(e.target.value)}
             />
             <TextInput
-              label="Hiệu lực đến (trống = vô thời hạn)"
+              label="Hiệu lực đến (trống = không hạn)"
               type="date"
               value={termEffTo}
               onChange={(e) => setTermEffTo(e.target.value)}
@@ -726,8 +728,8 @@ export const PartnersPage: React.FC = () => {
       <Modal
         open={allocModal}
         onClose={() => setAllocModal(false)}
-        title={`Phân bổ chỉ tiêu — ${selectedPartner?.name ?? ''}`}
-        subtitle="Chỉ đơn tuyển đang OPEN trong phạm vi Hub mới được phép phân bổ."
+        title={`Giao chỉ tiêu — ${selectedPartner?.name ?? ''}`}
+        subtitle="Chọn đơn tuyển đang mở trong khu vực để giao chỉ tiêu cho đối tác."
         footer={
           <>
             <Button variant="secondary" disabled={busy} onClick={() => setAllocModal(false)}>
@@ -738,14 +740,14 @@ export const PartnersPage: React.FC = () => {
               disabled={busy}
               onClick={(e) => void handleCreateAllocation(e)}
             >
-              {busy ? 'Đang phân bổ...' : 'Giao chỉ tiêu'}
+              {busy ? 'Đang giao...' : 'Giao chỉ tiêu'}
             </Button>
           </>
         }
       >
         <form onSubmit={(e) => void handleCreateAllocation(e)} className="space-y-3">
           <SelectInput
-            label="Đơn tuyển dụng (OPEN)"
+            label="Đơn tuyển đang mở"
             required
             value={allocReqId}
             onChange={(e) => setAllocReqId(e.target.value)}
@@ -753,14 +755,14 @@ export const PartnersPage: React.FC = () => {
               visibleOpenReqs.length > 0
                 ? visibleOpenReqs.map((r) => ({
                     value: r.requisitionId,
-                    label: `${r.code} — ${r.title}`,
+                    label: r.title,
                   }))
-                : [{ value: '', label: 'Không có đơn OPEN' }]
+                : [{ value: '', label: 'Không có đơn tuyển nào đang mở' }]
             }
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <TextInput
-              label="Chỉ tiêu giao (target_quota)"
+              label="Số lượng giao"
               type="number"
               required
               value={allocQuota}
@@ -780,8 +782,8 @@ export const PartnersPage: React.FC = () => {
       <Modal
         open={refModal}
         onClose={() => setRefModal(false)}
-        title={`Ghi nhận giới thiệu ứng viên — ${selectedPartner?.name ?? ''}`}
-        subtitle="Nếu ứng viên đã được đối tác khác gửi trên cùng đơn, hệ thống tự động mở tranh chấp & ON_HOLD phí. Nếu đơn đã PAUSED/CLOSED, chuyển vào exception_queue."
+        title={`Ghi nhận ứng viên giới thiệu — ${selectedPartner?.name ?? ''}`}
+        subtitle="Nếu ứng viên đã được đối tác khác gửi trên cùng đơn, hệ thống sẽ tự động mở xử lý trùng nguồn và tạm giữ phí."
         footer={
           <>
             <Button variant="secondary" disabled={busy} onClick={() => setRefModal(false)}>
@@ -792,14 +794,14 @@ export const PartnersPage: React.FC = () => {
               disabled={busy}
               onClick={(e) => void handleRecordReferral(e)}
             >
-              {busy ? 'Đang ghi nhận...' : 'Ghi nhận giới thiệu'}
+              {busy ? 'Đang lưu...' : 'Ghi nhận giới thiệu'}
             </Button>
           </>
         }
       >
         <form onSubmit={(e) => void handleRecordReferral(e)} className="space-y-3">
           <SelectInput
-            label="Lệnh phân bổ (Allocation)"
+            label="Đơn tuyển đã giao"
             required
             value={refAllocId}
             onChange={(e) => setRefAllocId(e.target.value)}
@@ -807,9 +809,9 @@ export const PartnersPage: React.FC = () => {
               partnerAllocations.length > 0
                 ? partnerAllocations.map((al) => ({
                     value: al.allocationId,
-                    label: `${al.allocationId} — ${reqMap[al.requisitionId]?.code ?? al.requisitionId} (${al.status})`,
+                    label: reqMap[al.requisitionId]?.title ?? al.requisitionId,
                   }))
-                : [{ value: '', label: 'Chưa có phân bổ cho đối tác này' }]
+                : [{ value: '', label: 'Chưa có đơn tuyển nào được giao' }]
             }
           />
           <SelectInput
@@ -819,19 +821,31 @@ export const PartnersPage: React.FC = () => {
             onChange={(e) => setRefPersonId(e.target.value)}
             options={visiblePersons.map((p) => ({
               value: p.personId,
-              label: `${p.fullName} (${p.code} · ${p.personId})`,
+              label: `${p.fullName} (${p.phoneMasked})`,
             }))}
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {evidences.length > 0 ? (
+              <SelectInput
+                label="Chứng từ xác nhận nguồn"
+                required
+                value={refEvidenceId}
+                onChange={(e) => setRefEvidenceId(e.target.value)}
+                options={evidences.map((ev) => ({
+                  value: ev.evidenceId,
+                  label: ev.title || ev.evidenceId,
+                }))}
+              />
+            ) : (
+              <TextInput
+                label="Mã chứng từ xác nhận nguồn"
+                required
+                value={refEvidenceId}
+                onChange={(e) => setRefEvidenceId(e.target.value)}
+              />
+            )}
             <TextInput
-              label="Mã chứng từ gửi nguồn (evidence_id)"
-              required
-              value={refEvidenceId}
-              onChange={(e) => setRefEvidenceId(e.target.value)}
-              className="font-mono text-xs"
-            />
-            <TextInput
-              label="Điểm tiếp nhận (intake_point)"
+              label="Kênh tiếp nhận"
               value={refIntakePoint}
               onChange={(e) => setRefIntakePoint(e.target.value)}
             />

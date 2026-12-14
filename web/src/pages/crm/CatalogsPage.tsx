@@ -21,6 +21,32 @@ import {
   type ToastMessage,
 } from '../../components/ui';
 
+const OCCUPATION_LABELS: Record<string, string> = {
+  PRODUCTION: 'Sản xuất',
+  LOGISTICS: 'Kho vận',
+  QUALITY: 'Kiểm tra chất lượng',
+  MAINTENANCE: 'Bảo trì kỹ thuật',
+};
+
+const SERVICE_LINE_LABELS: Record<string, string> = {
+  RPO_PRODUCTION: 'Tuyển dụng sản xuất',
+  RPO: 'Tuyển dụng theo dự án',
+  STAFFING: 'Cung ứng lao động',
+};
+
+const SKILL_CATEGORY_LABELS: Record<string, string> = {
+  TECHNICAL: 'Kỹ thuật chuyên môn',
+  SAFETY: 'An toàn lao động',
+  QUALITY: 'Kiểm tra chất lượng',
+  SOFT: 'Kỹ năng chung',
+};
+
+const KPI_CODE_LABELS: Record<string, string> = {
+  D1_COUNT: 'Số người đi làm ngày đầu',
+  K03A_RATE: 'Tỷ lệ gắn bó 30 ngày (%)',
+  FILL_RATE: 'Tỷ lệ đáp ứng chỉ tiêu (%)',
+};
+
 export const CatalogsPage: React.FC = () => {
   const {
     currentRole,
@@ -55,7 +81,7 @@ export const CatalogsPage: React.FC = () => {
   const [skillCategory, setSkillCategory] = useState('TECHNICAL');
   const [skillStatus, setSkillStatus] = useState<'ACTIVE' | 'DEPRECATED'>('ACTIVE');
 
-  // KPI Target Modal (UC-36)
+  // KPI Target Modal
   const [kpiModalOpen, setKpiModalOpen] = useState(false);
   const [kpiHubId, setKpiHubId] = useState('HUB-DHP');
   const [kpiCustomerId, setKpiCustomerId] = useState('');
@@ -190,14 +216,14 @@ export const CatalogsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Danh mục Chuẩn & Chỉ tiêu"
-        subtitle="Quản lý danh mục nghề nghiệp, kỹ năng tiêu chuẩn (UC-27) và chỉ tiêu KPI theo quý (UC-36)."
-        badge={{ label: 'Dữ liệu chuẩn hệ thống', tone: 'info' }}
+        title="Danh mục & Chỉ tiêu"
+        subtitle="Quản lý danh mục nghề nghiệp, kỹ năng chuẩn và chỉ tiêu tuyển dụng theo quý."
         actions={
           !currentRole.readOnly ? (
             <div className="flex flex-wrap items-center gap-2">
-              {activeTab === 'jobs' && (
+              {activeTab === 'jobs' && canManageCatalog && (
                 <Button
+                  size="sm"
                   variant="primary"
                   disabled={busy}
                   icon={<Plus className="w-4 h-4" />}
@@ -206,8 +232,9 @@ export const CatalogsPage: React.FC = () => {
                   Thêm nghề chuẩn
                 </Button>
               )}
-              {activeTab === 'skills' && (
+              {activeTab === 'skills' && canManageCatalog && (
                 <Button
+                  size="sm"
                   variant="primary"
                   disabled={busy}
                   icon={<Plus className="w-4 h-4" />}
@@ -216,8 +243,9 @@ export const CatalogsPage: React.FC = () => {
                   Thêm kỹ năng chuẩn
                 </Button>
               )}
-              {activeTab === 'kpi' && (
+              {activeTab === 'kpi' && canCreateKpi && (
                 <Button
+                  size="sm"
                   variant="primary"
                   disabled={busy}
                   icon={<Plus className="w-4 h-4" />}
@@ -226,7 +254,7 @@ export const CatalogsPage: React.FC = () => {
                     setKpiModalOpen(true);
                   }}
                 >
-                  Tạo dự thảo KPI (SPD)
+                  Lập chỉ tiêu mới
                 </Button>
               )}
             </div>
@@ -240,17 +268,9 @@ export const CatalogsPage: React.FC = () => {
             activeId={activeTab}
             onChange={(id) => setActiveTab(id as 'jobs' | 'skills' | 'kpi')}
             tabs={[
-              { id: 'jobs', label: 'Danh mục Nghề', count: jobCatalog.length },
-              {
-                id: 'skills',
-                label: 'Danh mục Kỹ năng',
-                count: skillsCatalog.length,
-              },
-              {
-                id: 'kpi',
-                label: 'Chỉ tiêu Tuyển dụng (KPI)',
-                count: kpiTargets.length,
-              },
+              { id: 'jobs', label: 'Danh mục nghề', count: jobCatalog.length },
+              { id: 'skills', label: 'Danh mục kỹ năng', count: skillsCatalog.length },
+              { id: 'kpi', label: 'Chỉ tiêu tuyển dụng', count: kpiTargets.length },
             ]}
           />
         </div>
@@ -259,29 +279,22 @@ export const CatalogsPage: React.FC = () => {
           {activeTab === 'jobs' && (
             <>
               {!canManageCatalog && !currentRole.readOnly && (
-                <Callout tone="warning" title="Phân quyền danh mục (UC-27)">
-                  Chỉ ACT-03, ACT-14 hoặc ACT-12 được tạo/cập nhật Danh mục Nghề chuẩn.
+                <Callout tone="warning" title="Phân quyền cập nhật">
+                  Chỉ Đầu mối vận hành, Quản trị hệ thống hoặc Trưởng dự án được thêm/sửa danh mục nghề chuẩn.
                 </Callout>
               )}
               <DataTable
                 data={jobCatalog}
                 rowKey={(r) => r.jobId}
-                sourceFooter="Danh mục nghề nghiệp chuẩn hóa (job_catalog)"
+                sourceFooter="Danh mục nghề nghiệp dùng chung cho tin tuyển dụng và thang điểm."
                 columns={[
-                  {
-                    key: 'code',
-                    header: 'Mã nghề',
-                    render: (r) => (
-                      <span className="font-mono font-semibold text-[#1D5CE5]">{r.jobCode}</span>
-                    ),
-                  },
                   {
                     key: 'name',
                     header: 'Tên nghề',
                     render: (r) => (
                       <div>
-                        <p className="font-medium text-[#0F172A]">{r.jobName}</p>
-                        <p className="text-xs text-[#64748B] font-mono">{r.jobId}</p>
+                        <p className="font-semibold text-[#0F172A]">{r.jobName}</p>
+                        <p className="text-xs text-[#64748B]">{r.jobCode}</p>
                       </div>
                     ),
                   },
@@ -290,14 +303,18 @@ export const CatalogsPage: React.FC = () => {
                     header: 'Nhóm ngành & Dịch vụ',
                     render: (r) => (
                       <div>
-                        <p className="text-[#0F172A]">{r.occupationGroup}</p>
-                        <p className="text-xs text-[#64748B]">{r.serviceLine}</p>
+                        <p className="text-[#0F172A]">
+                          {OCCUPATION_LABELS[r.occupationGroup] ?? r.occupationGroup}
+                        </p>
+                        <p className="text-xs text-[#64748B]">
+                          {SERVICE_LINE_LABELS[r.serviceLine] ?? r.serviceLine}
+                        </p>
                       </div>
                     ),
                   },
                   {
                     key: 'rubric',
-                    header: 'Thang điểm đánh giá',
+                    header: 'Thang điểm',
                     render: (r) => {
                       const matched = rubrics.find((rb) => rb.jobCatalogCode === r.jobCode);
                       return matched ? (
@@ -317,7 +334,7 @@ export const CatalogsPage: React.FC = () => {
                     header: 'Thao tác',
                     align: 'right',
                     render: (r) =>
-                      currentRole.readOnly ? (
+                      currentRole.readOnly || !canManageCatalog ? (
                         <span className="text-xs text-[#94A3B8]">Chỉ xem</span>
                       ) : (
                         <Button
@@ -339,36 +356,33 @@ export const CatalogsPage: React.FC = () => {
           {activeTab === 'skills' && (
             <>
               {!canManageCatalog && !currentRole.readOnly && (
-                <Callout tone="warning" title="Phân quyền danh mục (UC-27)">
-                  Chỉ ACT-03, ACT-14 hoặc ACT-12 được tạo/cập nhật Danh mục Kỹ năng chuẩn.
+                <Callout tone="warning" title="Phân quyền cập nhật">
+                  Chỉ Đầu mối vận hành, Quản trị hệ thống hoặc Trưởng dự án được thêm/sửa danh mục kỹ năng.
                 </Callout>
               )}
               <DataTable
                 data={skillsCatalog}
                 rowKey={(r) => r.skillId}
-                sourceFooter="Danh mục kỹ năng chuẩn (skills_catalog)"
+                sourceFooter="Danh mục kỹ năng chuẩn dùng khi xác minh tay nghề người lao động."
                 columns={[
-                  {
-                    key: 'code',
-                    header: 'Mã kỹ năng',
-                    render: (r) => (
-                      <span className="font-mono font-semibold text-[#1D5CE5]">{r.skillCode}</span>
-                    ),
-                  },
                   {
                     key: 'name',
                     header: 'Tên kỹ năng',
                     render: (r) => (
                       <div>
-                        <p className="font-medium text-[#0F172A]">{r.skillName}</p>
-                        <p className="text-xs text-[#64748B] font-mono">{r.skillId}</p>
+                        <p className="font-semibold text-[#0F172A]">{r.skillName}</p>
+                        <p className="text-xs text-[#64748B]">{r.skillCode}</p>
                       </div>
                     ),
                   },
                   {
                     key: 'cat',
                     header: 'Phân nhóm',
-                    render: (r) => <span className="text-[#475569]">{r.skillCategory}</span>,
+                    render: (r) => (
+                      <span className="text-[#475569]">
+                        {SKILL_CATEGORY_LABELS[r.skillCategory] ?? r.skillCategory}
+                      </span>
+                    ),
                   },
                   {
                     key: 'status',
@@ -380,7 +394,7 @@ export const CatalogsPage: React.FC = () => {
                     header: 'Thao tác',
                     align: 'right',
                     render: (r) =>
-                      currentRole.readOnly ? (
+                      currentRole.readOnly || !canManageCatalog ? (
                         <span className="text-xs text-[#94A3B8]">Chỉ xem</span>
                       ) : (
                         <Button
@@ -401,72 +415,53 @@ export const CatalogsPage: React.FC = () => {
 
           {activeTab === 'kpi' && (
             <div className="space-y-4">
-              <Callout tone="info" title="Nguyên tắc công bố chỉ tiêu KPI (UC-36)">
-                SPD (ACT-17) lập dự thảo chỉ tiêu KPI ở trạng thái <strong>DRAFT</strong>. Chỉ các
-                chỉ tiêu đã được Trưởng dự án (ACT-12) phê duyệt (<strong>APPROVED</strong>) mới
-                hiển thị trong báo cáo chính thức của các vai trò vận hành.
-              </Callout>
-
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <HighlightMetricBar
-                  label="Chỉ tiêu đã phê duyệt (APPROVED)"
+                  label="Chỉ tiêu đã phê duyệt"
                   value={`${approvedKpis.length} chỉ tiêu`}
                   sublabel="Hiển thị trong báo cáo chính thức"
                 />
                 <HighlightMetricBar
-                  label="Dự thảo chờ duyệt (DRAFT)"
+                  label="Dự thảo chờ duyệt"
                   value={`${draftKpis.length} chỉ tiêu`}
-                  sublabel="Ẩn khỏi báo cáo chính thức đến khi ACT-12 duyệt"
+                  sublabel="Chờ Trưởng dự án phê duyệt"
                 />
                 <HighlightMetricBar
-                  label="Tổng giá trị mục tiêu đã duyệt"
+                  label="Tổng mục tiêu đã duyệt"
                   value={`${approvedKpis.reduce((sum, k) => sum + k.targetValue, 0)}`}
-                  sublabel="Cộng dồn chỉ tiêu APPROVED trong phạm vi Hub"
+                  sublabel="Cộng dồn theo khu vực"
                 />
               </div>
-
-              {!canCreateKpi && !currentRole.readOnly && (
-                <Callout tone="warning" title="Phân quyền KPI">
-                  Chỉ SPD (ACT-17), ACT-03 hoặc ACT-12 được lập dự thảo KPI; chỉ Trưởng dự án
-                  (ACT-12) được phê duyệt (APPROVED).
-                </Callout>
-              )}
 
               <DataTable
                 data={kpiTargets}
                 rowKey={(r) => r.targetId}
-                sourceFooter="Kế hoạch chỉ tiêu KPI theo quý và khu vực (kpi_targets)"
+                sourceFooter="Chỉ tiêu đã được Trưởng dự án duyệt mới hiển thị trên báo cáo chính thức."
                 columns={[
                   {
                     key: 'id',
-                    header: 'Kỳ & Mã chỉ tiêu',
+                    header: 'Kỳ & Khu vực',
                     render: (r) => (
                       <div>
-                        <p className="font-semibold text-[#0F172A] tabular-nums">{r.periodCode}</p>
-                        <p className="text-xs text-[#64748B] font-mono">{r.targetId}</p>
-                      </div>
-                    ),
-                  },
-                  {
-                    key: 'hub',
-                    header: 'Khu vực & Khách hàng',
-                    render: (r) => (
-                      <div>
-                        <p className="font-medium text-[#0F172A]">{hubMap[r.hubId] ?? r.hubId}</p>
+                        <p className="font-semibold text-[#0F172A] tabular-nums">
+                          {r.periodCode} · {hubMap[r.hubId] ?? r.hubId}
+                        </p>
                         <p className="text-xs text-[#64748B]">
-                          {r.customerId ? customerMap[r.customerId] ?? r.customerId : 'Toàn Hub'}
+                          {r.customerId ? customerMap[r.customerId] ?? r.customerId : 'Toàn cụm vận hành'}
                         </p>
                       </div>
                     ),
                   },
                   {
                     key: 'kpiCode',
-                    header: 'Loại KPI & Giá trị',
+                    header: 'Chỉ tiêu & Mục tiêu',
                     align: 'right',
                     render: (r) => (
                       <div>
                         <p className="font-bold text-[#1D5CE5] tabular-nums">{r.targetValue}</p>
-                        <p className="text-xs font-mono text-[#64748B]">{r.kpiCode}</p>
+                        <p className="text-xs text-[#64748B]">
+                          {KPI_CODE_LABELS[r.kpiCode] ?? r.kpiCode}
+                        </p>
                       </div>
                     ),
                   },
@@ -477,7 +472,7 @@ export const CatalogsPage: React.FC = () => {
                       <div className="text-xs text-[#475569]">
                         <p>{resolveUserName(r.createdBy)}</p>
                         <p className="text-[#64748B]">
-                          → {r.approvedBy ? resolveUserName(r.approvedBy) : 'Chờ ACT-12 duyệt'}
+                          → {r.approvedBy ? resolveUserName(r.approvedBy) : 'Chờ duyệt'}
                         </p>
                       </div>
                     ),
@@ -493,9 +488,9 @@ export const CatalogsPage: React.FC = () => {
                     align: 'right',
                     render: (r) =>
                       r.status === 'APPROVED' ? (
-                        <StatusPill label="Đã duyệt chính thức" tone="success" />
+                        <StatusPill label="Đã duyệt" tone="success" />
                       ) : currentRole.readOnly || !isAct12 ? (
-                        <span className="text-xs text-[#64748B]">Chờ ACT-12 duyệt</span>
+                        <span className="text-xs text-[#64748B]">Chờ Trưởng dự án</span>
                       ) : (
                         <Button
                           size="sm"
@@ -504,7 +499,7 @@ export const CatalogsPage: React.FC = () => {
                           icon={<CheckCircle2 className="w-3.5 h-3.5" />}
                           onClick={() => void handleApproveKpi(r.targetId)}
                         >
-                          Duyệt KPI
+                          Phê duyệt
                         </Button>
                       ),
                   },
@@ -531,7 +526,7 @@ export const CatalogsPage: React.FC = () => {
             <div>
               <p className="text-xs font-semibold text-[#0F172A]">Đồng bộ thang điểm nghề</p>
               <p className="text-xs text-[#64748B] mt-0.5">
-                Mỗi nghề chuẩn đều gắn với thang chấm điểm 100 điểm để đánh giá mức độ phù hợp.
+                Mỗi nghề chuẩn gắn với thang điểm 100 để đánh giá mức độ phù hợp.
               </p>
             </div>
           </CardBody>
@@ -544,7 +539,7 @@ export const CatalogsPage: React.FC = () => {
             <div>
               <p className="text-xs font-semibold text-[#0F172A]">Kỹ năng được công nhận</p>
               <p className="text-xs text-[#64748B] mt-0.5">
-                Chỉ các chứng chỉ và kỹ năng trong danh mục chuẩn mới được tính điểm đánh giá ứng viên.
+                Chỉ kỹ năng trong danh mục chuẩn mới được tính điểm đánh giá ứng viên.
               </p>
             </div>
           </CardBody>
@@ -557,7 +552,7 @@ export const CatalogsPage: React.FC = () => {
             <div>
               <p className="text-xs font-semibold text-[#0F172A]">Mốc đối chiếu cuối quý</p>
               <p className="text-xs text-[#64748B] mt-0.5">
-                Chỉ tiêu APPROVED được lưu cố định làm căn cứ tổng kết hiệu quả cuối mỗi quý.
+                Chỉ tiêu đã duyệt được lưu cố định làm căn cứ tổng kết cuối mỗi quý.
               </p>
             </div>
           </CardBody>
@@ -568,14 +563,14 @@ export const CatalogsPage: React.FC = () => {
       <Modal
         open={jobModalOpen}
         onClose={() => setJobModalOpen(false)}
-        title={jobId ? `Cập nhật nghề chuẩn (${jobId})` : 'Thêm nghề chuẩn mới'}
+        title={jobId ? 'Cập nhật nghề chuẩn' : 'Thêm nghề chuẩn mới'}
         footer={
           <>
             <Button variant="secondary" disabled={busy} onClick={() => setJobModalOpen(false)}>
               Hủy
             </Button>
             <Button variant="primary" disabled={busy} onClick={(e) => void handleSaveJob(e)}>
-              {busy ? 'Đang lưu...' : 'Lưu danh mục nghề'}
+              {busy ? 'Đang lưu...' : 'Lưu nghề chuẩn'}
             </Button>
           </>
         }
@@ -583,17 +578,17 @@ export const CatalogsPage: React.FC = () => {
         <form onSubmit={(e) => void handleSaveJob(e)} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <TextInput
-              label="Mã nghề"
+              label="Mã nghề (tùy chọn)"
               value={jobCode}
               onChange={(e) => setJobCode(e.target.value)}
-              placeholder="JOB-SMT-02"
+              placeholder="Tự tạo nếu để trống"
             />
             <SelectInput
               label="Trạng thái"
               value={jobStatus}
               onChange={(e) => setJobStatus(e.target.value as 'ACTIVE' | 'DEPRECATED')}
               options={[
-                { value: 'ACTIVE', label: 'Đang hoạt động' },
+                { value: 'ACTIVE', label: 'Đang sử dụng' },
                 { value: 'DEPRECATED', label: 'Ngừng sử dụng' },
               ]}
             />
@@ -606,15 +601,26 @@ export const CatalogsPage: React.FC = () => {
             placeholder="Kỹ thuật viên Kiểm tra Quang học (AOI)"
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <TextInput
-              label="Nhóm ngành (occupation_group)"
+            <SelectInput
+              label="Nhóm ngành"
               value={occupationGroup}
               onChange={(e) => setOccupationGroup(e.target.value)}
+              options={[
+                { value: 'PRODUCTION', label: 'Sản xuất' },
+                { value: 'LOGISTICS', label: 'Kho vận' },
+                { value: 'QUALITY', label: 'Kiểm tra chất lượng' },
+                { value: 'MAINTENANCE', label: 'Bảo trì kỹ thuật' },
+              ]}
             />
-            <TextInput
-              label="Dòng dịch vụ (service_line)"
+            <SelectInput
+              label="Dịch vụ"
               value={serviceLine}
               onChange={(e) => setServiceLine(e.target.value)}
+              options={[
+                { value: 'RPO_PRODUCTION', label: 'Tuyển dụng sản xuất' },
+                { value: 'RPO', label: 'Tuyển dụng theo dự án' },
+                { value: 'STAFFING', label: 'Cung ứng lao động' },
+              ]}
             />
           </div>
         </form>
@@ -624,14 +630,14 @@ export const CatalogsPage: React.FC = () => {
       <Modal
         open={skillModalOpen}
         onClose={() => setSkillModalOpen(false)}
-        title={skillId ? `Cập nhật kỹ năng (${skillId})` : 'Thêm kỹ năng chuẩn mới'}
+        title={skillId ? 'Cập nhật kỹ năng chuẩn' : 'Thêm kỹ năng chuẩn mới'}
         footer={
           <>
             <Button variant="secondary" disabled={busy} onClick={() => setSkillModalOpen(false)}>
               Hủy
             </Button>
             <Button variant="primary" disabled={busy} onClick={(e) => void handleSaveSkill(e)}>
-              {busy ? 'Đang lưu...' : 'Lưu danh mục kỹ năng'}
+              {busy ? 'Đang lưu...' : 'Lưu kỹ năng'}
             </Button>
           </>
         }
@@ -639,17 +645,17 @@ export const CatalogsPage: React.FC = () => {
         <form onSubmit={(e) => void handleSaveSkill(e)} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <TextInput
-              label="Mã kỹ năng"
+              label="Mã kỹ năng (tùy chọn)"
               value={skillCode}
               onChange={(e) => setSkillCode(e.target.value)}
-              placeholder="SKL-AOI-01"
+              placeholder="Tự tạo nếu để trống"
             />
             <SelectInput
               label="Trạng thái"
               value={skillStatus}
               onChange={(e) => setSkillStatus(e.target.value as 'ACTIVE' | 'DEPRECATED')}
               options={[
-                { value: 'ACTIVE', label: 'Đang hoạt động' },
+                { value: 'ACTIVE', label: 'Đang sử dụng' },
                 { value: 'DEPRECATED', label: 'Ngừng sử dụng' },
               ]}
             />
@@ -661,10 +667,16 @@ export const CatalogsPage: React.FC = () => {
             onChange={(e) => setSkillName(e.target.value)}
             placeholder="Kiểm tra lỗi mạch in bằng máy AOI"
           />
-          <TextInput
+          <SelectInput
             label="Phân nhóm kỹ năng"
             value={skillCategory}
             onChange={(e) => setSkillCategory(e.target.value)}
+            options={[
+              { value: 'TECHNICAL', label: 'Kỹ thuật chuyên môn' },
+              { value: 'SAFETY', label: 'An toàn lao động' },
+              { value: 'QUALITY', label: 'Kiểm tra chất lượng' },
+              { value: 'SOFT', label: 'Kỹ năng chung' },
+            ]}
           />
         </form>
       </Modal>
@@ -673,15 +685,15 @@ export const CatalogsPage: React.FC = () => {
       <Modal
         open={kpiModalOpen}
         onClose={() => setKpiModalOpen(false)}
-        title="Lập dự thảo chỉ tiêu KPI mới (UC-36)"
-        subtitle="Chỉ tiêu tạo mới ở trạng thái DRAFT, cần ACT-12 duyệt trước khi đưa vào báo cáo."
+        title="Lập chỉ tiêu tuyển dụng mới"
+        subtitle="Chỉ tiêu mới tạo ở trạng thái dự thảo, cần Trưởng dự án phê duyệt trước khi áp dụng."
         footer={
           <>
             <Button variant="secondary" disabled={busy} onClick={() => setKpiModalOpen(false)}>
               Hủy
             </Button>
             <Button variant="primary" disabled={busy} onClick={(e) => void handleCreateKpi(e)}>
-              {busy ? 'Đang tạo...' : 'Tạo dự thảo KPI'}
+              {busy ? 'Đang tạo...' : 'Tạo dự thảo'}
             </Button>
           </>
         }
@@ -689,7 +701,7 @@ export const CatalogsPage: React.FC = () => {
         <form onSubmit={(e) => void handleCreateKpi(e)} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <SelectInput
-              label="Khu vực (Hub)"
+              label="Khu vực"
               required
               value={kpiHubId}
               onChange={(e) => setKpiHubId(e.target.value)}
@@ -700,16 +712,20 @@ export const CatalogsPage: React.FC = () => {
               value={kpiCustomerId}
               onChange={(e) => setKpiCustomerId(e.target.value)}
               options={[
-                { value: '', label: 'Chỉ tiêu chung toàn Hub' },
+                { value: '', label: 'Chỉ tiêu chung toàn cụm' },
                 ...customers.map((c) => ({ value: c.customerId, label: c.name })),
               ]}
             />
-            <TextInput
-              label="Mã chỉ tiêu (kpi_code)"
+            <SelectInput
+              label="Loại chỉ tiêu"
               required
               value={kpiCode}
               onChange={(e) => setKpiCode(e.target.value)}
-              placeholder="D1_COUNT / K03A_RATE"
+              options={[
+                { value: 'D1_COUNT', label: 'Số người đi làm ngày đầu' },
+                { value: 'K03A_RATE', label: 'Tỷ lệ gắn bó 30 ngày (%)' },
+                { value: 'FILL_RATE', label: 'Tỷ lệ đáp ứng chỉ tiêu (%)' },
+              ]}
             />
             <TextInput
               label="Giá trị mục tiêu"
@@ -720,7 +736,7 @@ export const CatalogsPage: React.FC = () => {
             />
           </div>
           <TextInput
-            label="Kỳ kế hoạch (period_code)"
+            label="Kỳ kế hoạch"
             required
             value={kpiPeriod}
             onChange={(e) => setKpiPeriod(e.target.value)}

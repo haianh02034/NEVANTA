@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import { PageHeader } from '../../components/layout';
+import { resolveUserName } from '../../utils/displayNames';
 import {
   KpiCard,
   Card,
@@ -173,7 +174,7 @@ const WorkerPassportPage: React.FC = () => {
         return (
           r.personCode.toLowerCase().includes(q) ||
           r.fullName.toLowerCase().includes(q) ||
-          r.passport.passportId.toLowerCase().includes(q)
+          r.phoneMasked.toLowerCase().includes(q)
         );
       });
   }, [passports, persons, hubs, evidences, isHubVisible, hubFilter, search]);
@@ -299,7 +300,7 @@ const WorkerPassportPage: React.FC = () => {
       setSkillModalOpen(true);
       setToast({
         ok: false,
-        text: 'Vui lòng chọn hoặc nhập mã kỹ năng trong danh mục để xác minh chứng từ.',
+        text: 'Vui lòng chọn kỹ năng trong danh mục để xác minh chứng từ.',
       });
       return;
     }
@@ -337,9 +338,7 @@ const WorkerPassportPage: React.FC = () => {
       render: (r) => (
         <div>
           <p className="font-semibold text-[#0F172A]">{r.fullName}</p>
-          <p className="text-xs text-[#64748B] tabular-nums">
-            {r.personCode} · {r.phoneMasked} · Phiên bản {r.passport.version}
-          </p>
+          <p className="text-xs text-[#64748B] tabular-nums">{r.phoneMasked}</p>
         </div>
       ),
     },
@@ -360,7 +359,7 @@ const WorkerPassportPage: React.FC = () => {
     },
     {
       key: 'whitelist',
-      header: 'Phân loại chứng từ',
+      header: 'Giấy tờ & Chứng từ',
       render: (r) => (
         <div className="flex items-center gap-1.5 flex-wrap">
           <StatusPill label={`${r.eligibleEvidences} hợp lệ`} tone="success" />
@@ -375,34 +374,32 @@ const WorkerPassportPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Hồ sơ người lao động (Worker Passport)"
-        subtitle="Quản lý kỹ năng đã xác minh, hạn sử dụng chứng từ và phân loại mục đích dùng cho đánh giá độ phù hợp."
-        badge={{ label: 'Cách ly chứng từ HC-04', tone: 'info' }}
+        title="Hồ sơ & Giấy tờ"
+        subtitle="Quản lý kỹ năng đã xác minh, thời hạn giấy tờ và phân loại mục đích sử dụng của từng người lao động."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {canScanExpiry && (
               <Button
+                size="sm"
                 variant="secondary"
                 icon={<RefreshCw className="w-4 h-4" />}
                 onClick={handleRunExpiryScan}
                 disabled={submitting}
               >
-                Quét hạn chứng từ
+                Quét giấy tờ hết hạn
               </Button>
             )}
             {canEditPassport ? (
               <Button
+                size="sm"
                 icon={<Plus className="w-4 h-4" />}
                 onClick={openSkillModal}
                 disabled={submitting}
               >
-                Thêm kỹ năng &amp; chứng từ
+                Thêm kỹ năng &amp; giấy tờ
               </Button>
             ) : (
-              <StatusPill
-                label={currentRole.readOnly ? 'Chế độ chỉ xem' : 'Không có quyền sửa Hộ chiếu'}
-                tone="neutral"
-              />
+              <StatusPill label="Chỉ xem" tone="neutral" />
             )}
           </div>
         }
@@ -424,14 +421,14 @@ const WorkerPassportPage: React.FC = () => {
           variant="neutral"
         />
         <KpiCard
-          label="Chứng từ dùng đánh giá"
+          label="Giấy tờ dùng đánh giá"
           value={totalEligible}
           unit="tệp"
           icon={<ShieldCheck className="w-4 h-4" />}
           variant="neutral"
         />
         <KpiCard
-          label="Chứng từ tách riêng / hết hạn"
+          label="Tách riêng / Hết hạn"
           value={totalIsolated}
           unit="tệp"
           icon={<ShieldAlert className="w-4 h-4" />}
@@ -442,7 +439,7 @@ const WorkerPassportPage: React.FC = () => {
       <FilterBar
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Tìm theo họ tên, mã ứng viên hoặc số điện thoại..."
+        searchPlaceholder="Tìm theo họ tên hoặc số điện thoại..."
       >
         <div className="w-full sm:w-48">
           <SelectInput
@@ -464,14 +461,14 @@ const WorkerPassportPage: React.FC = () => {
             rowKey={(r) => r.passport.passportId}
             selectedKey={selectedRow?.passport.passportId}
             onSelectRow={(r) => setSelectedPassportId(r.passport.passportId)}
-            sourceFooter="Danh sách hồ sơ người lao động theo phạm vi Hub đang chọn"
+            sourceFooter="Chọn người lao động để xem kỹ năng và danh sách giấy tờ đi kèm."
           />
 
           {selectedRow && (
             <Card>
               <CardHeader
                 title={`Kỹ năng — ${selectedRow.fullName}`}
-                subtitle={`${selectedRow.passport.passportId} · Phiên bản ${selectedRow.passport.version} · Cập nhật ${formatVnDate(selectedRow.passport.updatedAt)}`}
+                subtitle={`Cập nhật ${formatVnDate(selectedRow.passport.updatedAt)}`}
                 right={
                   <StatusPill
                     label={`${selectedRow.passport.yearsExperience} năm kinh nghiệm`}
@@ -486,7 +483,7 @@ const WorkerPassportPage: React.FC = () => {
                     value={selectedRow.passport.preferredShift || 'Chưa cập nhật'}
                   />
                   <ReadOnlyField
-                    label="Khu vực quản lý"
+                    label="Khu vực"
                     value={selectedRow.hubName}
                   />
                 </div>
@@ -506,7 +503,7 @@ const WorkerPassportPage: React.FC = () => {
                       {selectedRow.passport.skills.length === 0 ? (
                         <tr>
                           <td colSpan={5} className="px-3.5 py-6 text-center text-xs text-[#64748B]">
-                            Chưa có kỹ năng nào được ghi nhận trên Hộ chiếu này.
+                            Chưa có kỹ năng nào được ghi nhận.
                           </td>
                         </tr>
                       ) : (
@@ -517,15 +514,14 @@ const WorkerPassportPage: React.FC = () => {
                           const expired = sk.status === 'EXPIRED' || isDateExpired(sk.validTo);
                           return (
                             <tr key={sk.passportSkillId} className="hover:bg-[#F8FAFC]">
-                              <td className="px-3.5 py-2.5">
-                                <p className="font-medium text-[#0F172A]">{sk.skillName}</p>
-                                <p className="text-[11px] font-mono text-[#64748B]">{sk.skillCode}</p>
+                              <td className="px-3.5 py-2.5 font-medium text-[#0F172A]">
+                                {sk.skillName}
                               </td>
                               <td className="px-3.5 py-2.5 text-[#475569]">
                                 {getSkillLevelLabel(sk.level)}
                               </td>
                               <td className="px-3.5 py-2.5 text-xs text-[#1D5CE5]">
-                                {linkedEv ? linkedEv.title : sk.evidenceId ?? '—'}
+                                {linkedEv ? linkedEv.title : '—'}
                               </td>
                               <td className="px-3.5 py-2.5">
                                 <L3StatusPill status={expired ? 'EXPIRED' : sk.status} />
@@ -536,7 +532,7 @@ const WorkerPassportPage: React.FC = () => {
                                     {formatVnDate(sk.validTo)}
                                   </span>
                                 ) : (
-                                  'Không thời hạn'
+                                  'Không hạn'
                                 )}
                               </td>
                             </tr>
@@ -554,24 +550,21 @@ const WorkerPassportPage: React.FC = () => {
         <div className="lg:col-span-5 space-y-4">
           <Card>
             <CardHeader
-              title="Chứng từ & Quyền sử dụng (HC-04)"
+              title="Giấy tờ & Chứng từ"
               subtitle={
                 selectedRow
-                  ? `Chứng từ của ${selectedRow.fullName} (${selectedEvidences.length} tệp)`
-                  : 'Chọn người lao động để xem chứng từ'
+                  ? `${selectedRow.fullName} (${selectedEvidences.length} tệp)`
+                  : 'Chọn người lao động để xem giấy tờ'
               }
             />
             <CardBody className="space-y-3.5">
-              <Callout tone="info" title="Nguyên tắc phân loại chứng từ">
-                Chỉ chứng từ thuộc nhóm <strong>Dùng đánh giá phù hợp</strong>, đã xác minh và còn hạn (
-                <code className="font-mono">validTo &ge; hôm nay</code>) mới được đưa vào View Whitelist. Mọi tệp{' '}
-                <strong>Chỉ dùng hỗ trợ</strong>, <strong>Hồ sơ hạn chế</strong>, <strong>Chưa phân loại</strong> hoặc{' '}
-                <strong>Hết hạn</strong> đều tự động bị loại trừ.
+              <Callout tone="info" title="Nguyên tắc bảo mật giấy tờ">
+                Chỉ giấy tờ thuộc nhóm <strong>Dùng đánh giá phù hợp</strong>, đã xác minh và còn hạn mới được tính điểm. Giấy tờ hỗ trợ, hồ sơ hạn chế hoặc đã hết hạn luôn được tách riêng.
               </Callout>
 
               {selectedEvidences.length === 0 ? (
                 <p className="text-[13px] text-[#64748B] text-center py-6">
-                  Chưa có chứng từ đính kèm cho người lao động này.
+                  Chưa có giấy tờ đính kèm cho người lao động này.
                 </p>
               ) : (
                 <div className="space-y-2.5">
@@ -596,7 +589,7 @@ const WorkerPassportPage: React.FC = () => {
                               {ev.title}
                             </p>
                             <p className="text-[11px] text-[#64748B] mt-0.5">
-                              {ev.evidenceId} · {getEvidenceCategoryLabel(ev.category)}
+                              {getEvidenceCategoryLabel(ev.category)}
                             </p>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
@@ -625,7 +618,7 @@ const WorkerPassportPage: React.FC = () => {
                           <L3StatusPill status={ev.allowedUse} />
                           <L3StatusPill status={expired ? 'EXPIRED' : ev.status} />
                           {expired && (
-                            <StatusPill label="Quá hạn hiệu lực" tone="danger" />
+                            <StatusPill label="Quá hạn" tone="danger" />
                           )}
                         </div>
 
@@ -633,19 +626,19 @@ const WorkerPassportPage: React.FC = () => {
                           <span className="inline-flex items-center gap-1">
                             <Clock className="w-3 h-3" />
                             Hiệu lực: {formatVnDate(ev.validFrom)}
-                            {ev.validTo ? ` → ${formatVnDate(ev.validTo)}` : ' (Không thời hạn)'}
+                            {ev.validTo ? ` – ${formatVnDate(ev.validTo)}` : ' (Không hạn)'}
                           </span>
                           <span className="inline-flex items-center gap-1">
                             {isEligible ? (
                               <>
                                 <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
-                                <span className="text-[#15803D] font-medium">Đạt chuẩn Whitelist</span>
+                                <span className="text-[#15803D] font-medium">Dùng chấm điểm</span>
                               </>
                             ) : (
                               <>
                                 <Lock className="w-3.5 h-3.5 text-[#C92A3E]" />
                                 <span className="text-[#C92A3E] font-medium">
-                                  {expired ? 'Hết hạn — Loại trừ' : 'Không dùng chấm điểm'}
+                                  {expired ? 'Hết hạn' : 'Không dùng chấm điểm'}
                                 </span>
                               </>
                             )}
@@ -665,8 +658,8 @@ const WorkerPassportPage: React.FC = () => {
       <Modal
         open={skillModalOpen}
         onClose={() => setSkillModalOpen(false)}
-        title="Thêm / Xác minh kỹ năng & chứng từ"
-        subtitle="Cập nhật Hộ chiếu lao động và phân loại mục đích sử dụng chứng từ (UC-13)."
+        title="Thêm kỹ năng & giấy tờ"
+        subtitle="Cập nhật kỹ năng tay nghề và phân loại mục đích sử dụng giấy tờ đi kèm."
         size="lg"
         footer={
           <>
@@ -675,12 +668,12 @@ const WorkerPassportPage: React.FC = () => {
             </Button>
             {canEditPassport ? (
               <Button onClick={handleSaveSkill} disabled={submitting}>
-                {submitting ? 'Đang lưu...' : 'Lưu kỹ năng & chứng từ'}
+                {submitting ? 'Đang lưu...' : 'Lưu thông tin'}
               </Button>
             ) : (
               <LockedButton
-                label="Lưu kỹ năng"
-                reason="Chỉ Tuyển dụng, VMS, Đầu mối vận hành hoặc Trưởng dự án được cập nhật Hộ chiếu."
+                label="Lưu thông tin"
+                reason="Chỉ Tuyển dụng, Quản trị nguồn, Đầu mối vận hành hoặc Trưởng dự án được cập nhật."
               />
             )}
           </>
@@ -699,7 +692,7 @@ const WorkerPassportPage: React.FC = () => {
               }}
               options={visiblePersons.map((p) => ({
                 value: p.personId,
-                label: `${p.code} — ${p.fullName}`,
+                label: `${p.fullName} (${p.phoneMasked})`,
               }))}
             />
             <SelectInput
@@ -709,15 +702,15 @@ const WorkerPassportPage: React.FC = () => {
                 setSkillLevel(e.target.value as 'BASIC' | 'INTERMEDIATE' | 'ADVANCED')
               }
               options={[
-                { value: 'BASIC', label: 'Cơ bản (BASIC)' },
-                { value: 'INTERMEDIATE', label: 'Trung bình (INTERMEDIATE)' },
-                { value: 'ADVANCED', label: 'Thành thạo (ADVANCED)' },
+                { value: 'BASIC', label: 'Cơ bản' },
+                { value: 'INTERMEDIATE', label: 'Trung bình' },
+                { value: 'ADVANCED', label: 'Thành thạo' },
               ]}
             />
             {skillsCatalog.length > 0 && (
               <div className="sm:col-span-2">
                 <SelectInput
-                  label="Chọn từ danh mục kỹ năng (skills_catalog)"
+                  label="Chọn từ danh mục kỹ năng chuẩn"
                   value={
                     skillsCatalog.some((c) => c.skillCode === skillCode) ? skillCode : ''
                   }
@@ -729,10 +722,10 @@ const WorkerPassportPage: React.FC = () => {
                     }
                   }}
                   options={[
-                    { value: '', label: 'Nhập mã/tên kỹ năng tùy chỉnh bên dưới' },
+                    { value: '', label: 'Nhập kỹ năng khác bên dưới' },
                     ...skillsCatalog.map((c) => ({
                       value: c.skillCode,
-                      label: `${c.skillCode} — ${c.skillName}`,
+                      label: c.skillName,
                     })),
                   ]}
                 />
@@ -756,28 +749,28 @@ const WorkerPassportPage: React.FC = () => {
 
           <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#0F172A]">Chứng từ đi kèm</span>
+              <span className="text-xs font-semibold text-[#0F172A]">Giấy tờ chứng minh</span>
               <div className="flex items-center gap-2">
                 <Button
                   size="sm"
                   variant={evMode === 'NEW' ? 'primary' : 'secondary'}
                   onClick={() => setEvMode('NEW')}
                 >
-                  Tạo chứng từ mới
+                  Thêm giấy tờ mới
                 </Button>
                 <Button
                   size="sm"
                   variant={evMode === 'EXISTING' ? 'primary' : 'secondary'}
                   onClick={() => setEvMode('EXISTING')}
                 >
-                  Chọn chứng từ có sẵn
+                  Chọn giấy tờ có sẵn
                 </Button>
               </div>
             </div>
 
             {evMode === 'EXISTING' ? (
               <SelectInput
-                label="Chứng từ hiện có của người lao động"
+                label="Giấy tờ hiện có"
                 value={existingEvId}
                 onChange={(e) => setExistingEvId(e.target.value)}
                 options={
@@ -786,21 +779,21 @@ const WorkerPassportPage: React.FC = () => {
                         .filter((x) => x.personId === targetPersonId)
                         .map((x) => ({
                           value: x.evidenceId,
-                          label: `${x.evidenceId} — ${x.title} (${ALLOWED_USE_VI[x.allowedUse]})`,
+                          label: `${x.title} (${ALLOWED_USE_VI[x.allowedUse]})`,
                         }))
-                    : [{ value: '', label: 'Chưa có chứng từ nào — chuyển sang tạo mới' }]
+                    : [{ value: '', label: 'Chưa có giấy tờ nào — hãy thêm mới' }]
                 }
               />
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <TextInput
-                  label="Tiêu đề chứng từ"
+                  label="Tên giấy tờ"
                   required
                   value={evTitle}
                   onChange={(e) => setEvTitle(e.target.value)}
                 />
                 <SelectInput
-                  label="Loại chứng từ"
+                  label="Loại giấy tờ"
                   value={evCategory}
                   onChange={(e) => setEvCategory(e.target.value as Evidence['category'])}
                   options={[
@@ -811,29 +804,29 @@ const WorkerPassportPage: React.FC = () => {
                   ]}
                 />
                 <SelectInput
-                  label="Phân loại sử dụng (HC-04)"
+                  label="Mục đích sử dụng"
                   value={evAllowedUse}
                   onChange={(e) => setEvAllowedUse(e.target.value as EvidenceAllowedUse)}
                   options={[
-                    { value: 'JOB_FIT_ELIGIBLE', label: 'Dùng đánh giá phù hợp (JOB_FIT_ELIGIBLE)' },
-                    { value: 'SUPPORT_ONLY', label: 'Chỉ dùng hỗ trợ (SUPPORT_ONLY)' },
-                    { value: 'RESTRICTED', label: 'Hồ sơ hạn chế (RESTRICTED)' },
-                    { value: 'UNCLASSIFIED', label: 'Chưa phân loại (UNCLASSIFIED)' },
+                    { value: 'JOB_FIT_ELIGIBLE', label: 'Dùng đánh giá phù hợp' },
+                    { value: 'SUPPORT_ONLY', label: 'Chỉ dùng hỗ trợ' },
+                    { value: 'RESTRICTED', label: 'Hồ sơ hạn chế' },
+                    { value: 'UNCLASSIFIED', label: 'Chưa phân loại' },
                   ]}
                 />
                 <TextInput
-                  label="Liên kết Workspace"
+                  label="Liên kết Google Drive"
                   value={evWorkspaceUrl}
                   onChange={(e) => setEvWorkspaceUrl(e.target.value)}
                 />
                 <TextInput
-                  label="Hiệu lực từ ngày"
+                  label="Hiệu lực từ"
                   type="date"
                   value={evValidFrom}
                   onChange={(e) => setEvValidFrom(e.target.value)}
                 />
                 <TextInput
-                  label="Hiệu lực đến ngày"
+                  label="Hiệu lực đến"
                   type="date"
                   value={evValidTo}
                   onChange={(e) => setEvValidTo(e.target.value)}
@@ -848,7 +841,7 @@ const WorkerPassportPage: React.FC = () => {
                 onChange={(e) => setVerifyNow(e.target.checked)}
                 className="rounded border-[#CBD5E1]"
               />
-              Xác minh ngay (chuyển trạng thái sang Đã xác minh nếu còn hạn)
+              Xác minh ngay sau khi lưu
             </label>
           </div>
         </form>
@@ -858,7 +851,7 @@ const WorkerPassportPage: React.FC = () => {
       <Modal
         open={Boolean(previewEvidence)}
         onClose={() => setPreviewEvidence(null)}
-        title={previewEvidence?.title ?? 'Chi tiết chứng từ'}
+        title={previewEvidence?.title ?? 'Chi tiết giấy tờ'}
         subtitle={previewEvidence ? getEvidenceCategoryLabel(previewEvidence.category) : undefined}
         footer={
           <Button variant="secondary" onClick={() => setPreviewEvidence(null)}>
@@ -879,16 +872,18 @@ const WorkerPassportPage: React.FC = () => {
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <ReadOnlyField label="Loại chứng từ" value={getEvidenceCategoryLabel(previewEvidence.category)} />
-              <ReadOnlyField label="Người xác minh" value={previewEvidence.verifiedBy ?? 'Chưa xác minh'} />
-              <ReadOnlyField label="Hiệu lực từ" value={formatVnDate(previewEvidence.validFrom)} mono />
+              <ReadOnlyField label="Loại giấy tờ" value={getEvidenceCategoryLabel(previewEvidence.category)} />
+              <ReadOnlyField
+                label="Người xác minh"
+                value={previewEvidence.verifiedBy ? resolveUserName(previewEvidence.verifiedBy) : 'Chưa xác minh'}
+              />
+              <ReadOnlyField label="Hiệu lực từ" value={formatVnDate(previewEvidence.validFrom)} />
               <ReadOnlyField
                 label="Hiệu lực đến"
-                value={previewEvidence.validTo ? formatVnDate(previewEvidence.validTo) : 'Không thời hạn'}
-                mono
+                value={previewEvidence.validTo ? formatVnDate(previewEvidence.validTo) : 'Không hạn'}
               />
             </div>
-            <ReadOnlyField label="Đường dẫn lưu trữ" value={previewEvidence.workspaceUrl} mono />
+            <ReadOnlyField label="Đường dẫn lưu trữ" value={previewEvidence.workspaceUrl} />
             <Callout
               tone={
                 previewEvidence.allowedUse === 'JOB_FIT_ELIGIBLE' &&
@@ -905,13 +900,13 @@ const WorkerPassportPage: React.FC = () => {
             >
               {previewEvidence.allowedUse === 'JOB_FIT_ELIGIBLE' &&
               !isDateExpired(previewEvidence.validTo)
-                ? 'Chứng từ này hợp lệ để tính điểm mức độ phù hợp với vị trí tuyển dụng.'
-                : 'Chứng từ thuộc nhóm Chỉ dùng hỗ trợ, Hồ sơ hạn chế, Chưa phân loại hoặc đã quá hạn nên hệ thống tự động loại trừ để đảm bảo công bằng cho người lao động.'}
+                ? 'Giấy tờ này hợp lệ để tính điểm mức độ phù hợp với vị trí tuyển dụng.'
+                : 'Giấy tờ thuộc nhóm hỗ trợ, hạn chế, chưa phân loại hoặc đã hết hạn nên hệ thống tự động loại trừ để đảm bảo công bằng.'}
             </Callout>
             <div className="flex justify-end">
               <span className="inline-flex items-center gap-1 text-xs text-[#1D5CE5] font-medium">
                 <ExternalLink className="w-3.5 h-3.5" />
-                Liên kết tệp gốc trên Google Workspace
+                Tệp lưu trên Google Drive
               </span>
             </div>
           </div>
