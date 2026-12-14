@@ -23,7 +23,6 @@ import {
   TextareaInput,
   DataTable,
   StatusPill,
-  Callout,
   Button,
   LockedButton,
   ReadOnlyField,
@@ -39,6 +38,16 @@ const COST_CATEGORY_LABELS: Record<string, string> = {
   WORKER_SUPPORT: 'Hỗ trợ người lao động',
   MARKETING: 'Truyền thông & tạo nguồn',
   PARTNER_BONUS: 'Thưởng đối tác',
+};
+
+const BORNE_BY_LABELS: Record<string, string> = {
+  NEVANTA: 'NEVANTA chịu',
+  CUSTOMER: 'Khách hàng chịu',
+};
+
+const DENOM_LABELS: Record<string, string> = {
+  START: 'Theo lượt đi làm',
+  RETENTION: 'Theo người gắn bó',
 };
 
 const formatVnDate = (iso?: string) => {
@@ -58,6 +67,8 @@ const CostsPage: React.FC = () => {
     customers,
     campaigns,
     requisitions,
+    placements,
+    persons,
     isHubVisible,
     recordCost,
     allocateCosts,
@@ -94,9 +105,9 @@ const CostsPage: React.FC = () => {
         if (!search.trim()) return true;
         const q = search.toLowerCase();
         return (
-          c.costId.toLowerCase().includes(q) ||
           c.description.toLowerCase().includes(q) ||
-          c.voucherCode.toLowerCase().includes(q)
+          c.voucherCode.toLowerCase().includes(q) ||
+          c.costId.toLowerCase().includes(q)
         );
       });
   }, [costs, isHubVisible, hubFilter, catFilter, search]);
@@ -110,6 +121,16 @@ const CostsPage: React.FC = () => {
 
   const startAllocations = selectedAllocations.filter((a) => a.denominatorType === 'START');
   const retentionAllocations = selectedAllocations.filter((a) => a.denominatorType === 'RETENTION');
+
+  const getPlacementLabel = (placementId?: string) => {
+    if (!placementId) return 'Phân bổ chung';
+    const pl = placements.find((p) => p.placementId === placementId);
+    if (!pl) return placementId;
+    const person = persons.find((x) => x.personId === pl.personId);
+    const cust = customers.find((c) => c.customerId === pl.customerId);
+    if (person && cust) return `${person.fullName} · ${cust.name}`;
+    return person?.fullName ?? placementId;
+  };
 
   const totalCost = visibleCosts.reduce((s, c) => s + c.amount, 0);
   const supportCost = visibleCosts
@@ -203,7 +224,7 @@ const CostsPage: React.FC = () => {
         <div>
           <p className="font-semibold text-[#0F172A]">{c.description}</p>
           <p className="text-xs text-[#64748B] tabular-nums">
-            {c.costId} · Phiếu {c.voucherCode} · {formatVnDate(c.recordedAt)}
+            Phiếu {c.voucherCode} · {formatVnDate(c.recordedAt)}
           </p>
         </div>
       ),
@@ -218,7 +239,7 @@ const CostsPage: React.FC = () => {
             tone={c.category === 'WORKER_SUPPORT' ? 'info' : 'neutral'}
           />
           <StatusPill
-            label={c.borneBy === 'CUSTOMER' ? 'Khách hàng chịu' : 'NEVANTA chịu'}
+            label={BORNE_BY_LABELS[c.borneBy] ?? c.borneBy}
             tone={c.borneBy === 'CUSTOMER' ? 'warning' : 'neutral'}
           />
         </div>
@@ -226,7 +247,7 @@ const CostsPage: React.FC = () => {
     },
     {
       key: 'hub',
-      header: 'Cụm phân bổ',
+      header: 'Cụm vận hành',
       render: (c) => (
         <span className="text-[#475569]">
           {hubs.find((h) => h.hubId === c.hubId)?.name ?? c.hubId}
@@ -248,29 +269,27 @@ const CostsPage: React.FC = () => {
   const allocColumns: DataTableColumn<CostAllocation>[] = [
     {
       key: 'id',
-      header: 'Mã phân bổ & Placement',
+      header: 'Hồ sơ & Kỳ',
       render: (a) => (
         <div>
-          <p className="font-mono text-xs font-semibold text-[#0F172A]">{a.costAllocationId}</p>
-          <p className="text-xs text-[#64748B]">
-            Placement {a.placementId ?? '—'} · Kỳ {a.periodCode}
-          </p>
+          <p className="font-medium text-[#0F172A] text-xs">{getPlacementLabel(a.placementId)}</p>
+          <p className="text-xs text-[#64748B]">Kỳ {a.periodCode}</p>
         </div>
       ),
     },
     {
       key: 'denomType',
-      header: 'Mẫu số phân bổ (UC-21)',
+      header: 'Cách phân bổ',
       render: (a) => (
         <StatusPill
-          label={`${a.denominatorType} (Mẫu số = ${a.denominatorValue})`}
+          label={`${DENOM_LABELS[a.denominatorType] ?? a.denominatorType} (${a.denominatorValue})`}
           tone={a.denominatorType === 'START' ? 'info' : 'success'}
         />
       ),
     },
     {
       key: 'amt',
-      header: 'Số tiền phân bổ',
+      header: 'Mức phân bổ',
       align: 'right',
       render: (a) => (
         <span className="font-bold tabular-nums text-[#1D5CE5]">
@@ -283,12 +302,12 @@ const CostsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Quản lý & Phân bổ Chi phí (UC-21)"
-        subtitle="Ghi nhận chi phí (bắt buộc borneBy & evidenceId) và phân bổ theo 2 mẫu số START và RETENTION."
-        badge={{ label: 'Bắt buộc chứng từ · START & RETENTION', tone: 'info' }}
+        title="Chi phí & Phân bổ"
+        subtitle="Ghi nhận chi phí vận hành, hỗ trợ người lao động và phân bổ theo cụm vận hành."
         actions={
           canRecordCost ? (
             <Button
+              size="sm"
               icon={<Plus className="w-4 h-4" />}
               onClick={() => {
                 setNewHubId(hubs.find((h) => isHubVisible(h.hubId))?.hubId ?? hubs[0]?.hubId ?? 'HUB-DHP');
@@ -297,17 +316,17 @@ const CostsPage: React.FC = () => {
               }}
               disabled={submitting}
             >
-              Ghi nhận chi phí mới
+              Ghi nhận chi phí
             </Button>
           ) : (
-            <StatusPill label="Chế độ chỉ đọc" tone="neutral" />
+            <StatusPill label="Chỉ xem" tone="neutral" />
           )
         }
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
-          label="Tổng chi phí ghi nhận"
+          label="Tổng chi phí"
           value={totalCost.toLocaleString('vi-VN')}
           unit="đ"
           icon={<Wallet className="w-4 h-4" />}
@@ -339,16 +358,16 @@ const CostsPage: React.FC = () => {
       <Card>
         <CardHeader
           title="So sánh Phải thu & Chi phí theo cụm"
-          subtitle="Đối chiếu doanh thu phải thu khách hàng và chi phí phân bổ tại từng cụm vận hành"
+          subtitle="Đối chiếu doanh thu phải thu khách hàng và chi phí tại từng cụm vận hành"
           right={
             <div className="flex items-center gap-4 text-xs text-[#475569]">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-sm bg-[#1D5CE5]" />
-                Phải thu khách hàng
+                Phải thu
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-sm bg-[#7DA8F8]" />
-                Chi phí phân bổ
+                Chi phí
               </span>
             </div>
           }
@@ -357,9 +376,7 @@ const CostsPage: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {hubComparison.map(({ hub, rev, cst }) => (
               <div key={hub.hubId} className="rounded-lg border border-[#E4EAF2] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <p className="text-[13px] font-semibold text-[#0F172A]">{hub.name}</p>
-                </div>
+                <p className="text-[13px] font-semibold text-[#0F172A]">{hub.name}</p>
                 <div className="space-y-2">
                   <div>
                     <div className="flex justify-between text-xs mb-1">
@@ -399,7 +416,7 @@ const CostsPage: React.FC = () => {
       <FilterBar
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Tìm theo nội dung chi, mã phiếu báo cáo..."
+        searchPlaceholder="Tìm theo nội dung chi hoặc số phiếu..."
       >
         <div className="w-full sm:w-44">
           <SelectInput
@@ -434,87 +451,92 @@ const CostsPage: React.FC = () => {
             rowKey={(c) => c.costId}
             selectedKey={selected?.costId}
             onSelectRow={(c) => setSelectedId(c.costId)}
-            sourceFooter="Mọi khoản chi đều yêu cầu chứng từ (evidenceId) & bên chịu (borneBy)"
+            sourceFooter="Mọi khoản chi đều cần chứng từ đính kèm và xác định rõ bên chịu chi phí."
           />
 
-          <Card>
-            <CardHeader
-              title={`Kết quả phân bổ chi phí (cost_allocations)${selected ? ` — ${selected.costId}` : ''}`}
-              subtitle="Phân bổ song song theo mẫu số START (số placement) và RETENTION (số K03A ACHIEVED)"
-              right={<Split className="w-4 h-4 text-[#1D5CE5]" />}
-            />
-            <CardBody className="space-y-3">
-              {selected && selectedAllocations.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="rounded-lg border border-[#D6E4FF] bg-[#EEF4FF]/50 p-3 text-xs">
-                    <p className="font-semibold text-[#1646B8]">Mẫu số START</p>
-                    <p className="text-lg font-bold text-[#1D5CE5] tabular-nums mt-0.5">
-                      {startAllocations[0]?.denominatorValue ?? 0} lượt đi làm
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-[#BBF7D0] bg-[#E8F7EE]/60 p-3 text-xs">
-                    <p className="font-semibold text-[#15803D]">Mẫu số RETENTION</p>
-                    <p className="text-lg font-bold text-[#15803D] tabular-nums mt-0.5">
-                      {retentionAllocations[0]?.denominatorValue ?? 0} NLĐ đạt K03A
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              <DataTable
-                columns={allocColumns}
-                data={selectedAllocations}
-                rowKey={(a) => a.costAllocationId}
-                sourceFooter="Bảng cost_allocations — Chạy phân bổ để tính toán cho kỳ"
+          {selected && (
+            <Card>
+              <CardHeader
+                title="Chi tiết phân bổ chi phí"
+                subtitle="Chia theo số lượt đi làm và số người gắn bó trong kỳ"
+                right={<Split className="w-4 h-4 text-[#1D5CE5]" />}
               />
-            </CardBody>
-          </Card>
+              <CardBody className="space-y-3">
+                {selectedAllocations.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="rounded-lg border border-[#D6E4FF] bg-[#EEF4FF]/50 p-3 text-xs">
+                      <p className="font-semibold text-[#1646B8]">Theo lượt đi làm</p>
+                      <p className="text-lg font-bold text-[#1D5CE5] tabular-nums mt-0.5">
+                        {startAllocations[0]?.denominatorValue ?? 0} lượt
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-[#BBF7D0] bg-[#E8F7EE]/60 p-3 text-xs">
+                      <p className="font-semibold text-[#15803D]">Theo người gắn bó</p>
+                      <p className="text-lg font-bold text-[#15803D] tabular-nums mt-0.5">
+                        {retentionAllocations[0]?.denominatorValue ?? 0} người
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <DataTable
+                  columns={allocColumns}
+                  data={selectedAllocations}
+                  rowKey={(a) => a.costAllocationId}
+                />
+              </CardBody>
+            </Card>
+          )}
         </div>
 
         <div className="lg:col-span-5">
           {selected && (
             <Card>
               <CardHeader
-                title="Chi tiết chứng từ & phân bổ"
+                title="Chi tiết khoản chi"
                 subtitle={`Phiếu ${selected.voucherCode} · ${formatVnDate(selected.recordedAt)}`}
                 right={<Receipt className="w-4 h-4 text-[#1D5CE5]" />}
               />
               <CardBody className="space-y-4">
                 <HighlightMetricBar
                   label={COST_CATEGORY_LABELS[selected.category] ?? selected.category}
-                  sublabel={`Bên chịu: ${selected.borneBy} · Kỳ ${selected.periodCode ?? 'Q1/2027'}`}
-                  value={`${selected.amount.toLocaleString('vi-VN')} VNĐ`}
+                  sublabel={`${BORNE_BY_LABELS[selected.borneBy] ?? selected.borneBy} · Kỳ ${
+                    selected.periodCode ?? 'Q1/2027'
+                  }`}
+                  value={`${selected.amount.toLocaleString('vi-VN')} đ`}
                 />
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <ReadOnlyField
-                    label="Cụm phân bổ"
+                    label="Cụm vận hành"
                     value={hubs.find((h) => h.hubId === selected.hubId)?.name ?? selected.hubId}
                   />
                   <ReadOnlyField
-                    label="Khách hàng liên quan"
+                    label="Khách hàng"
                     value={
                       selected.customerId
                         ? customers.find((x) => x.customerId === selected.customerId)?.name ??
                           selected.customerId
-                        : 'Phân bổ chung theo cụm'
+                        : 'Chi phí chung theo cụm'
                     }
                   />
-                  <ReadOnlyField label="Người phê duyệt" value={resolveUserName(selected.approvedBy)} />
-                  <ReadOnlyField label="Mã chứng từ (evidence_id)" value={selected.evidenceId ?? 'Thiếu'} mono />
-                  <ReadOnlyField label="Mã phiếu báo cáo" value={selected.voucherCode} mono />
-                  <ReadOnlyField label="Bên chịu chi phí (borneBy)" value={selected.borneBy} mono />
+                  <ReadOnlyField label="Người duyệt" value={resolveUserName(selected.approvedBy)} />
+                  <ReadOnlyField
+                    label="Chứng từ đính kèm"
+                    value={selected.evidenceId ? 'Đã có chứng từ' : 'Chưa đính kèm'}
+                  />
+                  <ReadOnlyField label="Số phiếu chi" value={selected.voucherCode} />
+                  <ReadOnlyField
+                    label="Bên chịu chi phí"
+                    value={BORNE_BY_LABELS[selected.borneBy] ?? selected.borneBy}
+                  />
                 </div>
 
-                <ReadOnlyField label="Diễn giải chi tiết" value={selected.description} />
-
-                <Callout tone="info" title="Phân bổ chi phí theo START & RETENTION (UC-21)">
-                  Hệ thống chỉ cho phép phân bổ những khoản chi có đầy đủ <code className="font-mono">evidence_id</code>, tự động chia theo tổng lượt START và tổng lượt duy trì RETENTION trong kỳ.
-                </Callout>
+                <ReadOnlyField label="Diễn giải" value={selected.description} />
 
                 <div className="pt-2 border-t border-[#E4EAF2] space-y-2.5">
                   <TextInput
-                    label="Kỳ phân bổ (period_code)"
+                    label="Kỳ phân bổ"
                     value={allocPeriodCode}
                     onChange={(e) => setAllocPeriodCode(e.target.value)}
                     placeholder="Q1/2027"
@@ -526,12 +548,12 @@ const CostsPage: React.FC = () => {
                       onClick={() => handleAllocateCost(selected.costId)}
                       disabled={submitting}
                     >
-                      {submitting ? 'Đang phân bổ...' : 'Chạy phân bổ chi phí (START & RETENTION)'}
+                      {submitting ? 'Đang phân bổ...' : 'Tính phân bổ chi phí'}
                     </Button>
                   ) : (
                     <LockedButton
-                      label="Chạy phân bổ chi phí"
-                      reason="Chỉ BD, Tài chính (ACT-10) hoặc Trưởng dự án (ACT-12) được chạy phân bổ."
+                      label="Tính phân bổ chi phí"
+                      reason="Chỉ Kinh doanh, Tài chính hoặc Trưởng dự án được chạy phân bổ."
                     />
                   )}
                 </div>
@@ -545,8 +567,8 @@ const CostsPage: React.FC = () => {
       <Modal
         open={costModalOpen}
         onClose={() => setCostModalOpen(false)}
-        title="Ghi nhận chi phí mới (UC-21)"
-        subtitle="Bắt buộc chọn bên chịu chi phí (borneBy) và đính kèm mã chứng từ (evidenceId)."
+        title="Ghi nhận chi phí mới"
+        subtitle="Điền thông tin khoản chi, bên chịu chi phí và chọn chứng từ đính kèm."
         size="lg"
         footer={
           <>
@@ -554,7 +576,7 @@ const CostsPage: React.FC = () => {
               Hủy
             </Button>
             <Button onClick={handleRecordCost} disabled={submitting}>
-              {submitting ? 'Đang lưu...' : 'Ghi nhận chi phí'}
+              {submitting ? 'Đang lưu...' : 'Lưu chi phí'}
             </Button>
           </>
         }
@@ -562,7 +584,7 @@ const CostsPage: React.FC = () => {
         <form onSubmit={handleRecordCost} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <SelectInput
-              label="Cụm vận hành (Hub)"
+              label="Cụm vận hành"
               required
               value={newHubId}
               onChange={(e) => setNewHubId(e.target.value)}
@@ -575,7 +597,7 @@ const CostsPage: React.FC = () => {
               value={newCustomerId}
               onChange={(e) => setNewCustomerId(e.target.value)}
               options={[
-                { value: '', label: 'Chi phí chung theo Hub' },
+                { value: '', label: 'Chi phí chung theo cụm' },
                 ...customers.map((c) => ({ value: c.customerId, label: c.name })),
               ]}
             />
@@ -584,24 +606,24 @@ const CostsPage: React.FC = () => {
               value={newCategory}
               onChange={(e) => setNewCategory(e.target.value)}
               options={[
-                { value: 'ONSITE_OPS', label: 'Vận hành trực tiếp (ONSITE_OPS)' },
-                { value: 'WORKER_SUPPORT', label: 'Hỗ trợ người lao động (WORKER_SUPPORT)' },
-                { value: 'MARKETING', label: 'Truyền thông & tạo nguồn (MARKETING)' },
-                { value: 'PARTNER_BONUS', label: 'Thưởng đối tác (PARTNER_BONUS)' },
+                { value: 'ONSITE_OPS', label: 'Vận hành trực tiếp' },
+                { value: 'WORKER_SUPPORT', label: 'Hỗ trợ người lao động' },
+                { value: 'MARKETING', label: 'Truyền thông & tạo nguồn' },
+                { value: 'PARTNER_BONUS', label: 'Thưởng đối tác' },
               ]}
             />
             <SelectInput
-              label="Bên chịu chi phí (borneBy)"
+              label="Bên chịu chi phí"
               required
               value={newBorneBy}
               onChange={(e) => setNewBorneBy(e.target.value as 'NEVANTA' | 'CUSTOMER')}
               options={[
                 { value: 'NEVANTA', label: 'NEVANTA chịu' },
-                { value: 'CUSTOMER', label: 'CUSTOMER (Khách hàng) chịu' },
+                { value: 'CUSTOMER', label: 'Khách hàng chịu' },
               ]}
             />
             <TextInput
-              label="Số tiền (VNĐ)"
+              label="Số tiền (đ)"
               type="number"
               required
               value={newAmount}
@@ -611,14 +633,28 @@ const CostsPage: React.FC = () => {
               label="Kỳ hạch toán"
               value={newPeriodCode}
               onChange={(e) => setNewPeriodCode(e.target.value)}
+              placeholder="Q1/2027"
             />
-            <TextInput
-              label="Mã chứng từ (evidenceId — bắt buộc)"
-              required
-              value={newEvidenceId}
-              onChange={(e) => setNewEvidenceId(e.target.value)}
-              placeholder="VD: EV-01 hoặc để trống để kiểm tra chặn"
-            />
+            {evidences.length > 0 ? (
+              <SelectInput
+                label="Chứng từ đính kèm"
+                required
+                value={newEvidenceId}
+                onChange={(e) => setNewEvidenceId(e.target.value)}
+                options={evidences.map((ev) => ({
+                  value: ev.evidenceId,
+                  label: ev.title || ev.evidenceId,
+                }))}
+              />
+            ) : (
+              <TextInput
+                label="Mã chứng từ đính kèm"
+                required
+                value={newEvidenceId}
+                onChange={(e) => setNewEvidenceId(e.target.value)}
+                placeholder="Nhập mã chứng từ"
+              />
+            )}
             <SelectInput
               label="Chiến dịch (tùy chọn)"
               value={newCampaignId}
@@ -634,7 +670,7 @@ const CostsPage: React.FC = () => {
               onChange={(e) => setNewRequisitionId(e.target.value)}
               options={[
                 { value: '', label: 'Không gắn đơn tuyển' },
-                ...requisitions.map((r) => ({ value: r.requisitionId, label: `${r.code} — ${r.title}` })),
+                ...requisitions.map((r) => ({ value: r.requisitionId, label: r.title })),
               ]}
             />
           </div>

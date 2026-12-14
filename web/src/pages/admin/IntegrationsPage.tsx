@@ -11,6 +11,7 @@ import {
   Bell,
   DatabaseZap,
   RotateCcw,
+  ChevronDown,
 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import { PageHeader } from '../../components/layout';
@@ -57,7 +58,29 @@ const formatDriveFolder = (drivePath: string): string => {
   if (drivePath.includes('/VMS/Disputes/')) return 'Tranh chấp nguồn';
   if (drivePath.includes('/KH-01/')) return 'VinaTech Đông HP / Tài liệu đối tác';
   if (drivePath.includes('/VMS/')) return 'Hệ thống quản lý nguồn';
-  return drivePath || 'Google Drive Workspace';
+  return drivePath || 'Google Drive';
+};
+
+const CHANNEL_LABELS: Record<string, string> = {
+  'INT-01': 'Cổng tuyển dụng trực tuyến',
+  'INT-02': 'Đồng bộ Google Drive',
+  'INT-03': 'Nhập danh sách theo lô',
+  MIGRATION: 'Chuyển đổi dữ liệu',
+};
+
+const EXCEPTION_SOURCE_LABELS: Record<string, string> = {
+  WORKSPACE_SYNC: 'Đồng bộ Google Drive',
+  K03_RECONCILIATION: 'Đối chiếu mốc làm việc',
+  BATCH_IMPORT: 'Nhập danh sách',
+  EVENT_CONFLICT: 'Xung đột đồng bộ',
+  SELF_REPORT: 'Ứng viên tự khai',
+};
+
+const SEVERITY_LABELS: Record<string, string> = {
+  CRITICAL: 'Rất cao',
+  HIGH: 'Cao',
+  MEDIUM: 'Trung bình',
+  LOW: 'Thấp',
 };
 
 const IntegrationsPage: React.FC = () => {
@@ -83,17 +106,19 @@ const IntegrationsPage: React.FC = () => {
   } = useNevantaStore();
 
   const [tab, setTab] = useState<
-    'workspace' | 'batches' | 'events' | 'exceptions' | 'scheduler_migration'
+    'workspace' | 'exceptions' | 'batches' | 'scheduler_migration' | 'events'
   >('workspace');
 
   const [selectedDocId, setSelectedDocId] = useState<string>(
     workspaceDocs[0]?.workspaceDocumentId ?? ''
   );
   const [selectedExId, setSelectedExId] = useState<string>(exceptions[0]?.exceptionId ?? '');
-  const [resolutionNote, setResolutionNote] = useState('Đã kiểm tra và xử lý xong ngoại lệ.');
+  const [resolutionNote, setResolutionNote] = useState('Đã kiểm tra và xử lý xong.');
 
-  // INT-03 Batch Import state
-  const [batchId, setBatchId] = useState(`BAT-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-01`);
+  // Batch Import state
+  const [batchId, setBatchId] = useState(
+    `LO-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-01`
+  );
   const [batchCode, setBatchCode] = useState<IntegrationBatch['integrationCode']>('INT-03');
   const [batchRowsJson, setBatchRowsJson] = useState(
     JSON.stringify(
@@ -110,16 +135,16 @@ const IntegrationsPage: React.FC = () => {
     integrationBatches[0]?.batchId ?? ''
   );
 
-  // INT-05 Event Inbox test state
-  const [evtSource, setEvtSource] = useState('PARTNER_VMS_EXT');
-  const [evtId, setEvtId] = useState('EVT-TEST-001');
+  // Event Inbox test state
+  const [evtSource, setEvtSource] = useState('DOI_TAC_NGUON');
+  const [evtId, setEvtId] = useState('SK-001');
   const [evtType, setEvtType] = useState('CANDIDATE_REFERRED');
   const [evtHash, setEvtHash] = useState('hash-v1');
   const [evtPayloadText, setEvtPayloadText] = useState('{"person":"UV-01","req":"REQ-01"}');
 
-  // UC-31 Scheduler & UC-32 Migration
+  // Scheduler & Migration
   const [scanDate, setScanDate] = useState(new Date().toISOString().slice(0, 10));
-  const [migBatchId, setMigBatchId] = useState('MIG-2027-01');
+  const [migBatchId, setMigBatchId] = useState('CHUYEN-DL-2027-01');
 
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -177,15 +202,15 @@ const IntegrationsPage: React.FC = () => {
     let parsed: Record<string, unknown>[];
     try {
       const raw = JSON.parse(batchRowsJson);
-      if (!Array.isArray(raw)) throw new Error('JSON phải là mảng dòng');
+      if (!Array.isArray(raw)) throw new Error('Dữ liệu phải là danh sách dòng');
       parsed = raw as Record<string, unknown>[];
     } catch {
-      setToast({ ok: false, text: 'Dữ liệu dòng JSON không hợp lệ.' });
+      setToast({ ok: false, text: 'Dữ liệu nhập không đúng định dạng.' });
       return;
     }
     setSubmitting(true);
     try {
-      const res = await ingestBatch(batchId.trim() || 'BAT-NEW', batchCode, parsed);
+      const res = await ingestBatch(batchId.trim() || 'LO-MOI', batchCode, parsed);
       setToast({ ok: res.ok, text: res.message });
       if (res.ok && res.data) {
         setSelectedBatchId(res.data.batchId);
@@ -202,7 +227,7 @@ const IntegrationsPage: React.FC = () => {
         ...l.payload,
         source_row_key: l.sourceRowKey,
         full_name:
-          String(l.payload.full_name ?? '').trim() || `Ứng viên sửa lỗi ${l.sourceRowKey}`,
+          String(l.payload.full_name ?? '').trim() || `Ứng viên cập nhật ${l.sourceRowKey}`,
         phone:
           String(l.payload.phone ?? '').trim().length >= 8
             ? l.payload.phone
@@ -225,7 +250,7 @@ const IntegrationsPage: React.FC = () => {
     try {
       parsedPayload = JSON.parse(evtPayloadText) as Record<string, unknown>;
     } catch {
-      setToast({ ok: false, text: 'Payload JSON không hợp lệ.' });
+      setToast({ ok: false, text: 'Nội dung dữ liệu không đúng định dạng.' });
       return;
     }
     setSubmitting(true);
@@ -292,20 +317,13 @@ const IntegrationsPage: React.FC = () => {
       render: (d) => (
         <div>
           <p className="font-semibold text-[#0F172A]">{d.title}</p>
-          <p className="text-xs text-[#64748B] font-mono">
-            {d.workspaceDocumentId} · {d.objectType} ({d.objectId})
-          </p>
+          <p className="text-xs text-[#64748B]">{formatDriveFolder(d.drivePath)}</p>
         </div>
       ),
     },
     {
-      key: 'path',
-      header: 'Thư mục lưu trữ',
-      render: (d) => <span className="text-xs text-[#475569]">{formatDriveFolder(d.drivePath)}</span>,
-    },
-    {
       key: 'synced',
-      header: 'Đồng bộ cuối',
+      header: 'Đồng bộ gần nhất',
       render: (d) => (
         <span className="text-xs tabular-nums text-[#64748B] whitespace-nowrap">
           {formatVnDateTime(d.lastSyncedAt)}
@@ -322,23 +340,23 @@ const IntegrationsPage: React.FC = () => {
   const batchColumns: DataTableColumn<IntegrationBatch>[] = [
     {
       key: 'id',
-      header: 'Mã lô & Kênh',
+      header: 'Đợt nhập & Kênh',
       render: (b) => (
         <div>
-          <p className="font-mono text-xs font-semibold text-[#0F172A]">{b.batchId}</p>
+          <p className="text-xs font-semibold text-[#0F172A]">{b.batchId}</p>
           <p className="text-xs text-[#64748B]">
-            {b.integrationCode} · {b.batchType}
+            {CHANNEL_LABELS[b.integrationCode] ?? b.integrationCode}
           </p>
         </div>
       ),
     },
     {
       key: 'counts',
-      header: 'Tổng / Thành công / Lỗi',
+      header: 'Kết quả xử lý',
       render: (b) => (
-        <span className="text-xs font-mono tabular-nums">
-          {b.totalRecords} = <strong className="text-[#15803D]">{b.successRecords} OK</strong> +{' '}
-          <strong className="text-[#C92A3E]">{b.failedRecords} Lỗi</strong>
+        <span className="text-xs tabular-nums">
+          {b.totalRecords} dòng · <strong className="text-[#15803D]">{b.successRecords} đạt</strong> ·{' '}
+          <strong className="text-[#C92A3E]">{b.failedRecords} lỗi</strong>
         </span>
       ),
     },
@@ -353,7 +371,7 @@ const IntegrationsPage: React.FC = () => {
     {
       key: 'line',
       header: 'Dòng',
-      render: (l) => <span className="font-mono text-xs">#{l.lineNo} ({l.sourceRowKey})</span>,
+      render: (l) => <span className="text-xs font-medium">Dòng #{l.lineNo}</span>,
     },
     {
       key: 'status',
@@ -362,10 +380,10 @@ const IntegrationsPage: React.FC = () => {
     },
     {
       key: 'err',
-      header: 'Chi tiết lỗi',
+      header: 'Ghi chú',
       render: (l) => (
         <span className="text-xs text-[#475569]">
-          {l.errorCode ? `${l.errorCode}: ${l.errorMessage}` : 'Hợp lệ'}
+          {l.errorMessage ? l.errorMessage : 'Hợp lệ'}
         </span>
       ),
     },
@@ -374,21 +392,19 @@ const IntegrationsPage: React.FC = () => {
   const inboxColumns: DataTableColumn<EventInboxItem>[] = [
     {
       key: 'evt',
-      header: 'Sự kiện Inbox (INT-05)',
+      header: 'Sự kiện nhận vào',
       render: (e) => (
         <div>
-          <p className="font-mono text-xs font-semibold text-[#0F172A]">
-            {e.sourceSystem}:{e.eventId}
-          </p>
+          <p className="text-xs font-semibold text-[#0F172A]">{e.eventType}</p>
           <p className="text-xs text-[#64748B]">
-            {e.eventType} · hash: {e.payloadHash}
+            Nguồn: {e.sourceSystem} · Mã: {e.eventId}
           </p>
         </div>
       ),
     },
     {
       key: 'retry',
-      header: 'Retry',
+      header: 'Thử lại',
       align: 'center',
       render: (e) => <span className="tabular-nums text-xs">{e.retryCount}</span>,
     },
@@ -402,13 +418,13 @@ const IntegrationsPage: React.FC = () => {
   const outboxColumns: DataTableColumn<EventOutboxItem>[] = [
     {
       key: 'evt',
-      header: 'Sự kiện Outbox (INT-04 / INT-01)',
+      header: 'Sự kiện gửi đi',
       render: (e) => (
         <div>
-          <p className="font-mono text-xs font-semibold text-[#0F172A]">
-            {e.targetSystem} · {e.eventType}
+          <p className="text-xs font-semibold text-[#0F172A]">{e.eventType}</p>
+          <p className="text-xs text-[#64748B]">
+            Đích: {e.targetSystem} · {formatVnDateTime(e.createdAt)}
           </p>
-          <p className="text-xs text-[#64748B] font-mono">{e.outboxId} · {formatVnDateTime(e.createdAt)}</p>
         </div>
       ),
     },
@@ -422,13 +438,13 @@ const IntegrationsPage: React.FC = () => {
   const exColumns: DataTableColumn<ExceptionQueueItem>[] = [
     {
       key: 'ex',
-      header: 'Lỗi cần xử lý',
+      header: 'Nội dung cần xử lý',
       render: (e) => (
         <div>
           <p className="font-semibold text-[#0F172A]">
-            {e.exceptionId} · {e.source}
+            {EXCEPTION_SOURCE_LABELS[e.source] ?? e.source}
           </p>
-          <p className="text-xs text-[#64748B] truncate max-w-[200px] sm:max-w-md">{e.message}</p>
+          <p className="text-xs text-[#64748B] truncate max-w-[220px] sm:max-w-md">{e.message}</p>
         </div>
       ),
     },
@@ -446,7 +462,7 @@ const IntegrationsPage: React.FC = () => {
       header: 'Mức độ',
       render: (e) => (
         <StatusPill
-          label={e.severity === 'HIGH' || e.severity === 'CRITICAL' ? 'Cao' : 'Trung bình'}
+          label={SEVERITY_LABELS[e.severity] ?? e.severity}
           tone={e.severity === 'HIGH' || e.severity === 'CRITICAL' ? 'danger' : 'warning'}
         />
       ),
@@ -461,7 +477,7 @@ const IntegrationsPage: React.FC = () => {
   const notifColumns: DataTableColumn<NotificationItem>[] = [
     {
       key: 'title',
-      header: 'Thông báo quá hạn / Leo thang (Không chứa PII)',
+      header: 'Thông báo nhắc hạn',
       render: (n) => (
         <div>
           <p className="font-semibold text-[#0F172A]">{n.title}</p>
@@ -471,10 +487,10 @@ const IntegrationsPage: React.FC = () => {
     },
     {
       key: 'cat',
-      header: 'Phân loại',
+      header: 'Mức độ',
       render: (n) => (
         <StatusPill
-          label={n.isEscalation ? `Leo thang (${n.category})` : n.category}
+          label={n.isEscalation ? 'Cảnh báo quá hạn' : 'Nhắc việc'}
           tone={n.isEscalation ? 'danger' : 'info'}
         />
       ),
@@ -482,40 +498,44 @@ const IntegrationsPage: React.FC = () => {
     {
       key: 'time',
       header: 'Thời điểm',
-      render: (n) => <span className="text-xs tabular-nums text-[#64748B]">{formatVnDateTime(n.createdAt)}</span>,
+      render: (n) => (
+        <span className="text-xs tabular-nums text-[#64748B] whitespace-nowrap">
+          {formatVnDateTime(n.createdAt)}
+        </span>
+      ),
     },
   ];
 
   const syncSteps: StepItem[] = [
     {
       id: 'int01',
-      title: 'INT-01: Tiếp nhận hồ sơ trực tuyến',
-      subtitle: 'Idempotency key chống gửi trùng hồ sơ công khai.',
-      timestamp: 'Sẵn sàng',
+      title: 'Cổng tuyển dụng trực tuyến',
+      subtitle: 'Tự động chống nộp trùng hồ sơ ứng viên.',
+      timestamp: 'Hoạt động',
       state: 'done',
     },
     {
       id: 'int02',
-      title: 'INT-02: Đồng bộ tài liệu Google Workspace',
+      title: 'Đồng bộ tài liệu Google Drive',
       subtitle:
         lostPermCount > 0
-          ? `Có ${lostPermCount} tệp mất quyền — đã đẩy sang Hàng chờ ngoại lệ.`
+          ? `Có ${lostPermCount} tệp mất quyền xem — đã chuyển sang mục Lỗi cần xử lý.`
           : 'Tất cả tài liệu đã đồng bộ bình thường.',
-      timestamp: 'Hoạt động',
+      timestamp: lostPermCount > 0 ? 'Cần kiểm tra' : 'Hoạt động',
       state: lostPermCount > 0 ? 'current' : 'done',
     },
     {
       id: 'int03',
-      title: 'INT-03: Nhập lô hàng loạt & Retry từng dòng',
-      subtitle: 'Tách riêng dòng lỗi sang exception_queue, bỏ qua dòng SUCCESS khi retry.',
-      timestamp: `${integrationBatches.length} lô`,
+      title: 'Nhập danh sách theo lô',
+      subtitle: 'Tự động tách dòng lỗi để sửa và chạy lại an toàn.',
+      timestamp: `${integrationBatches.length} đợt`,
       state: 'done',
     },
     {
       id: 'int0405',
-      title: 'INT-04 Outbox & INT-05 Inbox (Idempotent / Conflict)',
-      subtitle: 'Chống trùng event_id + phát hiện sai khác payload_hash.',
-      timestamp: `${eventOutbox.length} out / ${eventInbox.length} in`,
+      title: 'Đồng bộ sự kiện hệ thống',
+      subtitle: 'Tự động chống trùng và phát hiện sai lệch dữ liệu.',
+      timestamp: `${eventInbox.length + eventOutbox.length} sự kiện`,
       state: 'done',
     },
   ];
@@ -523,9 +543,8 @@ const IntegrationsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Tích hợp INT-01..INT-05, Hàng chờ ngoại lệ & Cổng chuyển dữ liệu"
-        subtitle="Đồng bộ Google Workspace (UC-25), nhập lô INT-03 (UC-26), Event Inbox/Outbox INT-04/INT-05, quét hạn SLA (UC-31) và cổng chuyển dữ liệu thật (UC-32)."
-        badge={{ label: 'Internal Mode (PostgreSQL)', tone: 'info' }}
+        title="Đồng bộ & Xử lý lỗi"
+        subtitle="Theo dõi tài liệu Google Drive, xử lý lỗi vận hành, nhập danh sách và chạy quét nhắc hạn."
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -543,15 +562,15 @@ const IntegrationsPage: React.FC = () => {
           variant={lostPermCount > 0 ? 'danger' : 'neutral'}
         />
         <KpiCard
-          label="Ngoại lệ đang mở"
+          label="Lỗi cần xử lý"
           value={openExceptions}
           unit="mục"
           icon={<AlertTriangle className="w-4 h-4" />}
           variant={openExceptions > 0 ? 'warning' : 'neutral'}
         />
         <KpiCard
-          label="Cổng Pháp chế I18 (UC-32)"
-          value={i18LegalApproved ? 'ĐÃ DUYỆT' : 'CHƯA DUYỆT'}
+          label="Duyệt bảo mật dữ liệu"
+          value={i18LegalApproved ? 'Đã duyệt' : 'Chưa duyệt'}
           icon={<DatabaseZap className="w-4 h-4" />}
           variant={i18LegalApproved ? 'neutral' : 'warning'}
         />
@@ -561,11 +580,11 @@ const IntegrationsPage: React.FC = () => {
         <div className="px-5 pt-3">
           <UnderlineTabs
             tabs={[
-              { id: 'workspace', label: 'Workspace (INT-02)', count: workspaceDocs.length },
-              { id: 'batches', label: 'Nhập lô (INT-03)', count: integrationBatches.length },
-              { id: 'events', label: 'Event Bus (INT-04/05)', count: eventInbox.length + eventOutbox.length },
-              { id: 'exceptions', label: 'Hàng chờ ngoại lệ', count: openExceptions },
-              { id: 'scheduler_migration', label: 'Quét SLA & Migration (UC-31/32)', count: notifications.length },
+              { id: 'workspace', label: 'Tài liệu Drive', count: workspaceDocs.length },
+              { id: 'exceptions', label: 'Lỗi cần xử lý', count: openExceptions },
+              { id: 'batches', label: 'Nhập danh sách', count: integrationBatches.length },
+              { id: 'scheduler_migration', label: 'Nhắc hạn & Chuyển dữ liệu', count: notifications.length },
+              { id: 'events', label: 'Sự kiện đồng bộ', count: eventInbox.length + eventOutbox.length },
             ]}
             activeId={tab}
             onChange={(id) => setTab(id as typeof tab)}
@@ -582,7 +601,7 @@ const IntegrationsPage: React.FC = () => {
                   rowKey={(d) => d.workspaceDocumentId}
                   selectedKey={selectedDoc?.workspaceDocumentId}
                   onSelectRow={(d) => setSelectedDocId(d.workspaceDocumentId)}
-                  sourceFooter="Hệ thống chỉ lưu metadata & liên kết Google Drive (UC-25)"
+                  sourceFooter="Hệ thống lưu liên kết tài liệu trên Google Drive để dễ tra cứu."
                 />
               </div>
 
@@ -590,26 +609,24 @@ const IntegrationsPage: React.FC = () => {
                 {selectedDoc && (
                   <Card>
                     <CardHeader
-                      title={`Chi tiết tài liệu — ${selectedDoc.workspaceDocumentId}`}
-                      subtitle={selectedDoc.title}
+                      title={selectedDoc.title}
+                      subtitle={formatDriveFolder(selectedDoc.drivePath)}
                       right={<L3StatusPill status={selectedDoc.syncStatus} />}
                     />
                     <CardBody className="space-y-3.5">
                       {selectedDoc.syncStatus === 'PERMISSION_LOST' && (
                         <Callout tone="danger" title="Tài liệu bị mất quyền xem">
-                          Đã tạo bản ghi trong Hàng chờ ngoại lệ &amp; gửi thông báo cho IT Admin (ACT-14).
+                          Hệ thống đã chuyển sang mục Lỗi cần xử lý và báo Quản trị hệ thống kiểm tra quyền chia sẻ Drive.
                         </Callout>
                       )}
-                      <ReadOnlyField
-                        label="Thư mục Google Drive"
-                        value={formatDriveFolder(selectedDoc.drivePath)}
-                      />
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <ReadOnlyField label="Gắn với hồ sơ" value={selectedDoc.objectId} mono />
                         <ReadOnlyField
                           label="Đồng bộ gần nhất"
                           value={formatVnDateTime(selectedDoc.lastSyncedAt)}
-                          mono
+                        />
+                        <ReadOnlyField
+                          label="Mã tài liệu"
+                          value={selectedDoc.workspaceDocumentId}
                         />
                       </div>
 
@@ -621,23 +638,23 @@ const IntegrationsPage: React.FC = () => {
                             onClick={() => handleSyncDoc(selectedDoc.workspaceDocumentId, 'SYNCED')}
                             disabled={submitting}
                           >
-                            Kiểm tra &amp; Đồng bộ lại (SYNCED)
+                            Đồng bộ lại
                           </Button>
                           <Button
                             size="sm"
-                            variant="danger"
+                            variant="secondary"
                             onClick={() =>
                               handleSyncDoc(selectedDoc.workspaceDocumentId, 'PERMISSION_LOST')
                             }
                             disabled={submitting}
                           >
-                            Giả lập mất quyền (PERMISSION_LOST)
+                            Báo mất quyền xem
                           </Button>
                         </div>
                       ) : (
                         <LockedButton
-                          label="Đồng bộ Workspace"
-                          reason="Chỉ IT Admin (ACT-14), ACT-03 hoặc ACT-12 được đồng bộ Workspace."
+                          label="Đồng bộ tài liệu"
+                          reason="Chỉ Quản trị hệ thống, Đầu mối vận hành hoặc Trưởng dự án được đồng bộ."
                         />
                       )}
                     </CardBody>
@@ -646,177 +663,14 @@ const IntegrationsPage: React.FC = () => {
 
                 <Card>
                   <CardHeader
-                    title="Tình trạng các kết nối INT-01..INT-05"
-                    subtitle="Kiểm tra tự động theo lịch định kỳ"
+                    title="Tình trạng kết nối hệ thống"
+                    subtitle="Kiểm tra tự động định kỳ"
                     right={<FolderSync className="w-4 h-4 text-[#1D5CE5]" />}
                   />
                   <CardBody>
                     <VerticalStepper steps={syncSteps} />
                   </CardBody>
                 </Card>
-              </div>
-            </div>
-          )}
-
-          {tab === 'batches' && (
-            <div className="space-y-5">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                <Card className="lg:col-span-5">
-                  <CardHeader
-                    title="Nhập danh sách theo lô (INT-03 / UC-26)"
-                    subtitle="Dòng lỗi được tách sang exception_queue; Retry bỏ qua dòng đã SUCCESS"
-                    right={<Upload className="w-4 h-4 text-[#1D5CE5]" />}
-                  />
-                  <CardBody className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <TextInput
-                        label="Mã lô (batch_id)"
-                        value={batchId}
-                        onChange={(e) => setBatchId(e.target.value)}
-                      />
-                      <SelectInput
-                        label="Kênh tích hợp"
-                        value={batchCode}
-                        onChange={(e) =>
-                          setBatchCode(e.target.value as IntegrationBatch['integrationCode'])
-                        }
-                        options={[
-                          { value: 'INT-03', label: 'INT-03 (Partner/Customer Batch)' },
-                          { value: 'INT-01', label: 'INT-01' },
-                          { value: 'INT-02', label: 'INT-02' },
-                          { value: 'MIGRATION', label: 'MIGRATION' },
-                        ]}
-                      />
-                    </div>
-                    <TextareaInput
-                      label="Dữ liệu dòng JSON (mảng đối tượng)"
-                      rows={7}
-                      value={batchRowsJson}
-                      onChange={(e) => setBatchRowsJson(e.target.value)}
-                      className="font-mono text-xs"
-                    />
-                    {canIngest ? (
-                      <Button className="w-full" onClick={handleIngestBatch} disabled={submitting}>
-                        {submitting ? 'Đang xử lý lô...' : 'Chạy nhập lô INT-03'}
-                      </Button>
-                    ) : (
-                      <LockedButton
-                        label="Chạy nhập lô INT-03"
-                        reason="Chỉ Điều phối, Tuyển dụng, IT Admin hoặc ACT-12 được nhập lô."
-                      />
-                    )}
-                  </CardBody>
-                </Card>
-
-                <div className="lg:col-span-7 space-y-4">
-                  <DataTable
-                    columns={batchColumns}
-                    data={integrationBatches}
-                    rowKey={(b) => b.batchId}
-                    selectedKey={activeBatch?.batchId}
-                    onSelectRow={(b) => setSelectedBatchId(b.batchId)}
-                    sourceFooter="Bảng integration_batches — Đảm bảo tổng = thành công + lỗi"
-                  />
-
-                  {activeBatch && (
-                    <Card>
-                      <CardHeader
-                        title={`Chi tiết dòng lô ${activeBatch.batchId}`}
-                        subtitle={`Tổng ${activeBatch.totalRecords} · Thành công ${activeBatch.successRecords} · Lỗi ${activeBatch.failedRecords}`}
-                        right={
-                          activeBatch.failedRecords > 0 && canIngest ? (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              icon={<RotateCcw className="w-3.5 h-3.5" />}
-                              onClick={() => handleRetryFailedBatch(activeBatch)}
-                              disabled={submitting}
-                            >
-                              Thử lại dòng lỗi (Retry an toàn)
-                            </Button>
-                          ) : undefined
-                        }
-                      />
-                      <CardBody className="p-0">
-                        <DataTable
-                          columns={batchLineColumns}
-                          data={activeBatchLines}
-                          rowKey={(l) => l.batchLineId}
-                          sourceFooter="Bảng integration_batch_lines"
-                        />
-                      </CardBody>
-                    </Card>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {tab === 'events' && (
-            <div className="space-y-5">
-              <Card>
-                <CardHeader
-                  title="Kiểm thử Event Inbox Idempotency & Conflict (INT-05)"
-                  subtitle="Trùng event_id + cùng payload_hash -> Bỏ qua an toàn (replayed=true); khác payload_hash -> CONFLICT & đẩy Hàng chờ ngoại lệ"
-                  right={<Radio className="w-4 h-4 text-[#1D5CE5]" />}
-                />
-                <CardBody>
-                  <form onSubmit={handleIngestEvent} className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                      <TextInput
-                        label="Hệ thống nguồn"
-                        value={evtSource}
-                        onChange={(e) => setEvtSource(e.target.value)}
-                      />
-                      <TextInput
-                        label="Mã sự kiện (event_id)"
-                        value={evtId}
-                        onChange={(e) => setEvtId(e.target.value)}
-                      />
-                      <TextInput
-                        label="Loại sự kiện"
-                        value={evtType}
-                        onChange={(e) => setEvtType(e.target.value)}
-                      />
-                      <TextInput
-                        label="Payload Hash"
-                        value={evtHash}
-                        onChange={(e) => setEvtHash(e.target.value)}
-                      />
-                    </div>
-                    <TextInput
-                      label="Payload JSON"
-                      value={evtPayloadText}
-                      onChange={(e) => setEvtPayloadText(e.target.value)}
-                      className="font-mono text-xs"
-                    />
-                    {canIngest ? (
-                      <Button type="submit" disabled={submitting}>
-                        {submitting ? 'Đang gửi...' : 'Gửi sự kiện vào Event Inbox (INT-05)'}
-                      </Button>
-                    ) : (
-                      <LockedButton
-                        label="Gửi sự kiện Event Inbox"
-                        reason="Không có quyền nạp sự kiện INT-05."
-                      />
-                    )}
-                  </form>
-                </CardBody>
-              </Card>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-                <DataTable
-                  columns={inboxColumns}
-                  data={eventInbox}
-                  rowKey={(e) => e.inboxId}
-                  sourceFooter="event_inbox (INT-05) — Chống trùng & Phát hiện xung đột hash"
-                />
-                <DataTable
-                  columns={outboxColumns}
-                  data={eventOutbox}
-                  rowKey={(e) => e.outboxId}
-                  sourceFooter="event_outbox (INT-04 / INT-01 / I18 Backup Purge)"
-                />
               </div>
             </div>
           )}
@@ -830,7 +684,7 @@ const IntegrationsPage: React.FC = () => {
                   rowKey={(e) => e.exceptionId}
                   selectedKey={selectedEx?.exceptionId}
                   onSelectRow={(e) => setSelectedExId(e.exceptionId)}
-                  sourceFooter="Tự động gom lỗi từ nhập danh sách, đồng bộ Workspace, Event conflict và đối chiếu K03."
+                  sourceFooter="Tự động gom các lỗi từ nhập danh sách, đồng bộ Drive và đối chiếu mốc làm việc."
                 />
               </div>
 
@@ -838,24 +692,26 @@ const IntegrationsPage: React.FC = () => {
                 {selectedEx && (
                   <Card>
                     <CardHeader
-                      title={`Chi tiết lỗi — ${selectedEx.exceptionId}`}
-                      subtitle={`Nguồn: ${selectedEx.source} · Hồ sơ ${selectedEx.objectId}`}
+                      title={EXCEPTION_SOURCE_LABELS[selectedEx.source] ?? selectedEx.source}
+                      subtitle={`Phát sinh lúc ${formatVnDateTime(selectedEx.createdAt)}`}
                       right={<L3StatusPill status={selectedEx.status} />}
                     />
                     <CardBody className="space-y-4">
                       <Callout
-                        tone={selectedEx.severity === 'HIGH' ? 'danger' : 'warning'}
-                        title={`Mức độ ưu tiên: ${selectedEx.severity}`}
+                        tone={selectedEx.severity === 'HIGH' || selectedEx.severity === 'CRITICAL' ? 'danger' : 'warning'}
+                        title={`Mức độ ưu tiên: ${SEVERITY_LABELS[selectedEx.severity] ?? selectedEx.severity}`}
                       >
                         {selectedEx.message}
                       </Callout>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <ReadOnlyField label="Mã hồ sơ" value={selectedEx.objectId} mono />
                         <ReadOnlyField
-                          label="Thời điểm phát sinh"
-                          value={formatVnDateTime(selectedEx.createdAt)}
-                          mono
+                          label="Khu vực"
+                          value={hubs.find((h) => h.hubId === selectedEx.hubId)?.name ?? selectedEx.hubId}
+                        />
+                        <ReadOnlyField
+                          label="Hồ sơ liên quan"
+                          value={selectedEx.objectId}
                         />
                       </div>
 
@@ -869,7 +725,7 @@ const IntegrationsPage: React.FC = () => {
                       ) : canResolveEx ? (
                         <div className="space-y-3">
                           <TextareaInput
-                            label="Ghi chú xử lý ngoại lệ"
+                            label="Ghi chú xử lý"
                             value={resolutionNote}
                             onChange={(e) => setResolutionNote(e.target.value)}
                           />
@@ -879,13 +735,13 @@ const IntegrationsPage: React.FC = () => {
                             onClick={() => handleResolveException(selectedEx.exceptionId)}
                             disabled={submitting}
                           >
-                            {submitting ? 'Đang đóng...' : 'Đánh dấu đã xử lý (RESOLVED)'}
+                            {submitting ? 'Đang lưu...' : 'Đánh dấu đã xử lý'}
                           </Button>
                         </div>
                       ) : (
                         <LockedButton
                           label="Đánh dấu đã xử lý"
-                          reason="Tài khoản này không có quyền xử lý ngoại lệ."
+                          reason="Tài khoản này không có quyền xử lý lỗi."
                         />
                       )}
                     </CardBody>
@@ -895,30 +751,128 @@ const IntegrationsPage: React.FC = () => {
             </div>
           )}
 
+          {tab === 'batches' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-7 space-y-4">
+                <DataTable
+                  columns={batchColumns}
+                  data={integrationBatches}
+                  rowKey={(b) => b.batchId}
+                  selectedKey={activeBatch?.batchId}
+                  onSelectRow={(b) => setSelectedBatchId(b.batchId)}
+                  sourceFooter="Chọn một đợt nhập để xem chi tiết từng dòng và chạy lại các dòng lỗi."
+                />
+
+                {activeBatch && (
+                  <Card>
+                    <CardHeader
+                      title={`Chi tiết đợt nhập ${activeBatch.batchId}`}
+                      subtitle={`Tổng ${activeBatch.totalRecords} dòng · Đạt ${activeBatch.successRecords} · Lỗi ${activeBatch.failedRecords}`}
+                      right={
+                        activeBatch.failedRecords > 0 && canIngest ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            icon={<RotateCcw className="w-3.5 h-3.5" />}
+                            onClick={() => handleRetryFailedBatch(activeBatch)}
+                            disabled={submitting}
+                          >
+                            Chạy lại các dòng lỗi
+                          </Button>
+                        ) : undefined
+                      }
+                    />
+                    <CardBody className="p-0">
+                      <DataTable
+                        columns={batchLineColumns}
+                        data={activeBatchLines}
+                        rowKey={(l) => l.batchLineId}
+                      />
+                    </CardBody>
+                  </Card>
+                )}
+              </div>
+
+              <Card className="lg:col-span-5">
+                <CardHeader
+                  title="Tạo đợt nhập danh sách mới"
+                  subtitle="Các dòng lỗi sẽ tự tách riêng để sửa và chạy lại"
+                  right={<Upload className="w-4 h-4 text-[#1D5CE5]" />}
+                />
+                <CardBody className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <TextInput
+                      label="Tên / Mã đợt nhập"
+                      value={batchId}
+                      onChange={(e) => setBatchId(e.target.value)}
+                    />
+                    <SelectInput
+                      label="Nguồn dữ liệu"
+                      value={batchCode}
+                      onChange={(e) =>
+                        setBatchCode(e.target.value as IntegrationBatch['integrationCode'])
+                      }
+                      options={[
+                        { value: 'INT-03', label: 'Danh sách đối tác / khách hàng' },
+                        { value: 'INT-01', label: 'Cổng tuyển dụng trực tuyến' },
+                        { value: 'INT-02', label: 'Tài liệu Google Drive' },
+                        { value: 'MIGRATION', label: 'Chuyển đổi dữ liệu' },
+                      ]}
+                    />
+                  </div>
+                  <details className="rounded-lg border border-[#E4EAF2] bg-[#F8FAFC] p-3">
+                    <summary className="text-xs font-medium text-[#475569] cursor-pointer list-none flex items-center justify-between">
+                      <span>Chỉnh sửa dữ liệu mẫu (dành cho kỹ thuật)</span>
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </summary>
+                    <div className="mt-2.5">
+                      <TextareaInput
+                        rows={6}
+                        value={batchRowsJson}
+                        onChange={(e) => setBatchRowsJson(e.target.value)}
+                        className="font-mono text-xs bg-white"
+                      />
+                    </div>
+                  </details>
+                  {canIngest ? (
+                    <Button className="w-full" onClick={handleIngestBatch} disabled={submitting}>
+                      {submitting ? 'Đang nhập...' : 'Chạy nhập danh sách'}
+                    </Button>
+                  ) : (
+                    <LockedButton
+                      label="Chạy nhập danh sách"
+                      reason="Chỉ Điều phối, Tuyển dụng, Quản trị hệ thống hoặc Trưởng dự án được nhập danh sách."
+                    />
+                  )}
+                </CardBody>
+              </Card>
+            </div>
+          )}
+
           {tab === 'scheduler_migration' && (
             <div className="space-y-5">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
                 <Card>
                   <CardHeader
-                    title="Quét hạn SLA & Chứng từ tự động (UC-31 / ACT-15)"
-                    subtitle="Đánh dấu chứng cứ/tài sản hết hạn và sinh thông báo leo thang (không chứa PII)"
+                    title="Quét hạn chứng từ & nhắc việc"
+                    subtitle="Tự động kiểm tra hồ sơ sắp hết hạn và gửi thông báo nhắc việc"
                     right={<Bell className="w-4 h-4 text-[#1D5CE5]" />}
                   />
                   <CardBody className="space-y-3">
                     <TextInput
-                      label="Ngày quét giả lập (as_of_date)"
+                      label="Ngày kiểm tra"
                       type="date"
                       value={scanDate}
                       onChange={(e) => setScanDate(e.target.value)}
                     />
                     {canSyncWorkspace ? (
                       <Button className="w-full" onClick={handleRunScheduler} disabled={submitting}>
-                        {submitting ? 'Đang quét...' : 'Chạy tác vụ quét hạn Scheduler (UC-31)'}
+                        {submitting ? 'Đang quét...' : 'Chạy kiểm tra nhắc hạn'}
                       </Button>
                     ) : (
                       <LockedButton
-                        label="Chạy tác vụ quét hạn"
-                        reason="Chỉ IT Admin (ACT-14), ACT-03 hoặc ACT-12 được chạy quét hạn."
+                        label="Chạy kiểm tra nhắc hạn"
+                        reason="Chỉ Quản trị hệ thống, Đầu mối vận hành hoặc Trưởng dự án được chạy kiểm tra."
                       />
                     )}
                   </CardBody>
@@ -926,26 +880,26 @@ const IntegrationsPage: React.FC = () => {
 
                 <Card>
                   <CardHeader
-                    title="Cổng kiểm soát Chuyển dữ liệu thật (UC-32)"
-                    subtitle="Chặn chuyển dữ liệu thật khi Pháp chế (ACT-11) chưa bật phê duyệt I18"
+                    title="Kiểm soát chuyển dữ liệu chính thức"
+                    subtitle="Yêu cầu Pháp chế phê duyệt bảo mật dữ liệu trước khi chuyển thật"
                     right={
                       <StatusPill
-                        label={i18LegalApproved ? 'I18 ĐÃ DUYỆT' : 'I18 CHƯA DUYỆT'}
+                        label={i18LegalApproved ? 'Đã duyệt bảo mật' : 'Chưa duyệt bảo mật'}
                         tone={i18LegalApproved ? 'success' : 'danger'}
                       />
                     }
                   />
                   <CardBody className="space-y-3">
                     <div className="flex items-center justify-between rounded-lg border border-[#E4EAF2] bg-[#F8FAFC] p-3 text-xs">
-                      <span>Trạng thái phê duyệt I18 của Pháp chế (ACT-11)</span>
+                      <span>Phê duyệt bảo mật của Pháp chế</span>
                       {!currentRole.readOnly && (
                         <Button size="sm" variant="secondary" onClick={handleToggleI18} disabled={submitting}>
-                          {i18LegalApproved ? 'Thu hồi duyệt I18' : 'Bật phê duyệt I18'}
+                          {i18LegalApproved ? 'Tạm thu hồi' : 'Bật phê duyệt'}
                         </Button>
                       )}
                     </div>
                     <TextInput
-                      label="Mã lô chuyển dữ liệu (batch_id)"
+                      label="Mã đợt chuyển dữ liệu"
                       value={migBatchId}
                       onChange={(e) => setMigBatchId(e.target.value)}
                     />
@@ -957,7 +911,7 @@ const IntegrationsPage: React.FC = () => {
                           onClick={() => handleMigrationAction('CHECK')}
                           disabled={submitting}
                         >
-                          1. Kiểm tra cổng (CHECK)
+                          1. Kiểm tra điều kiện
                         </Button>
                         <Button
                           size="sm"
@@ -965,7 +919,7 @@ const IntegrationsPage: React.FC = () => {
                           onClick={() => handleMigrationAction('RUN_TRIAL')}
                           disabled={submitting}
                         >
-                          2. Chạy thử (TRIAL)
+                          2. Chạy thử nghiệm
                         </Button>
                         <Button
                           size="sm"
@@ -973,7 +927,7 @@ const IntegrationsPage: React.FC = () => {
                           onClick={() => handleMigrationAction('EXECUTE')}
                           disabled={submitting}
                         >
-                          3. Chuyển thật (EXECUTE)
+                          3. Chuyển chính thức
                         </Button>
                         <Button
                           size="sm"
@@ -981,13 +935,13 @@ const IntegrationsPage: React.FC = () => {
                           onClick={() => handleMigrationAction('ROLLBACK')}
                           disabled={submitting}
                         >
-                          4. Quay lui (ROLLBACK)
+                          4. Hoàn tác
                         </Button>
                       </div>
                     ) : (
                       <LockedButton
-                        label="Thao tác cổng chuyển dữ liệu"
-                        reason="Chỉ IT Admin, Pháp chế, ACT-03 hoặc ACT-12 được thao tác cổng UC-32."
+                        label="Thao tác chuyển dữ liệu"
+                        reason="Chỉ Quản trị hệ thống, Pháp chế, Đầu mối vận hành hoặc Trưởng dự án được thao tác."
                       />
                     )}
                   </CardBody>
@@ -998,8 +952,88 @@ const IntegrationsPage: React.FC = () => {
                 columns={notifColumns}
                 data={notifications}
                 rowKey={(n) => n.notificationId}
-                sourceFooter="Bảng notifications — Thông báo SLA & Cảnh báo không chứa PII"
+                sourceFooter="Thông báo nhắc việc và cảnh báo quá hạn không hiển thị số điện thoại hoặc CCCD."
               />
+            </div>
+          )}
+
+          {tab === 'events' && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+                <DataTable
+                  columns={inboxColumns}
+                  data={eventInbox}
+                  rowKey={(e) => e.inboxId}
+                  sourceFooter="Sự kiện nhận từ đối tác — tự động chống trùng lặp."
+                />
+                <DataTable
+                  columns={outboxColumns}
+                  data={eventOutbox}
+                  rowKey={(e) => e.outboxId}
+                  sourceFooter="Sự kiện hệ thống gửi đi sau khi chốt sổ hoặc cập nhật hồ sơ."
+                />
+              </div>
+
+              <Card>
+                <details className="group">
+                  <summary className="px-5 py-3.5 cursor-pointer list-none flex items-center justify-between gap-2 select-none">
+                    <div className="flex items-center gap-2">
+                      <Radio className="w-4 h-4 text-[#1D5CE5]" />
+                      <div>
+                        <p className="text-sm font-semibold text-[#0F172A]">
+                          Kiểm thử gửi sự kiện đồng bộ (dành cho kỹ thuật)
+                        </p>
+                        <p className="text-xs text-[#64748B]">
+                          Mô phỏng nhận sự kiện từ hệ thống bên ngoài để kiểm tra chống trùng
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronDown className="w-4 h-4 text-[#64748B] transition-transform group-open:rotate-180" />
+                  </summary>
+                  <div className="px-5 pb-4 pt-2 border-t border-[#E4EAF2]">
+                    <form onSubmit={handleIngestEvent} className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                        <TextInput
+                          label="Hệ thống nguồn"
+                          value={evtSource}
+                          onChange={(e) => setEvtSource(e.target.value)}
+                        />
+                        <TextInput
+                          label="Mã sự kiện"
+                          value={evtId}
+                          onChange={(e) => setEvtId(e.target.value)}
+                        />
+                        <TextInput
+                          label="Loại sự kiện"
+                          value={evtType}
+                          onChange={(e) => setEvtType(e.target.value)}
+                        />
+                        <TextInput
+                          label="Mã kiểm tra nội dung"
+                          value={evtHash}
+                          onChange={(e) => setEvtHash(e.target.value)}
+                        />
+                      </div>
+                      <TextInput
+                        label="Dữ liệu đính kèm"
+                        value={evtPayloadText}
+                        onChange={(e) => setEvtPayloadText(e.target.value)}
+                        className="font-mono text-xs"
+                      />
+                      {canIngest ? (
+                        <Button type="submit" size="sm" disabled={submitting}>
+                          {submitting ? 'Đang gửi...' : 'Gửi sự kiện kiểm thử'}
+                        </Button>
+                      ) : (
+                        <LockedButton
+                          label="Gửi sự kiện kiểm thử"
+                          reason="Tài khoản này không có quyền gửi sự kiện."
+                        />
+                      )}
+                    </form>
+                  </div>
+                </details>
+              </Card>
             </div>
           )}
         </CardBody>

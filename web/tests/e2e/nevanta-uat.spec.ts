@@ -289,11 +289,11 @@ test.describe('NEVANTA L3 End-to-End UAT Browser Suite (Playwright)', () => {
     await page.goto('/commercial/period-lock');
     await expect(page.getByText(/Chế độ chỉ xem/i).first()).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('SNAP-KPI-2027Q1').first()).toBeVisible();
-    await expect(page.getByText('Chuỗi đối soát & truy vết 5 bước (UC-29)')).toBeVisible();
+    await expect(page.getByText('Chuỗi đối soát & truy vết 5 bước')).toBeVisible();
     await expect(page.getByText('Lập bản điều chỉnh mới').first()).toBeVisible();
 
     // Check CUSTOMER_BILLING tab on PeriodLockPage
-    await page.getByRole('button', { name: /Đối soát Khách hàng/i }).click();
+    await page.getByRole('button', { name: /Đối soát khách hàng/i }).click();
     await expect(page.getByText('SNAP-BIL-2027Q1').first()).toBeVisible();
 
     // Switch to ACT-14 (IT Admin) -> check /admin/integrations & /admin/pii (G2-C2 live retention_policies)
@@ -302,12 +302,12 @@ test.describe('NEVANTA L3 End-to-End UAT Browser Suite (Playwright)', () => {
     await expect(page.getByText('WSD-01').first()).toBeVisible({ timeout: 30_000 });
 
     await page.locator('a[href="/admin/pii"]').click();
-    await expect(page.getByText('Chính sách lưu trữ hồ sơ (retention_policies)').first()).toBeVisible({
+    await expect(page.getByText('Chính sách lưu trữ hồ sơ').first()).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByText('RET-01').first()).toBeVisible();
-    await expect(page.getByText('RET-02').first()).toBeVisible();
-    await expect(page.getByText('RET-03').first()).toBeVisible();
+    await expect(page.locator('[data-policy-id="RET-01"]')).toBeVisible();
+    await expect(page.locator('[data-policy-id="RET-02"]')).toBeVisible();
+    await expect(page.locator('[data-policy-id="RET-03"]')).toBeVisible();
     await expect(page.getByText('CS-01')).toHaveCount(0);
   });
 });

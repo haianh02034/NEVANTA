@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   UserX,
   Clock,
-  ShieldCheck,
   FileCheck2,
   Eye,
   Lock,
@@ -48,9 +47,14 @@ const REQUEST_TYPE_LABELS: Record<DataRequest['requestType'], string> = {
 };
 
 const DISPOSAL_METHOD_LABELS: Record<string, string> = {
-  DELETE: 'Xóa dữ liệu (DELETE)',
-  ANONYMIZE: 'Ẩn danh PII (ANONYMIZE)',
-  ARCHIVE: 'Lưu trữ an toàn (ARCHIVE)',
+  DELETE: 'Xóa dữ liệu',
+  ANONYMIZE: 'Ẩn danh thông tin',
+  ARCHIVE: 'Lưu trữ an toàn',
+};
+
+const VERIFICATION_STATUS_LABELS: Record<string, string> = {
+  VERIFIED: 'Đã xác minh',
+  PENDING: 'Chưa xác minh',
 };
 
 const formatVnDate = (iso?: string) => {
@@ -90,24 +94,24 @@ const PiiRequestsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedId, setSelectedId] = useState<string>(dataRequests[0]?.requestId ?? '');
 
-  // PII Vault Reveal & Ingest
+  // Reveal & Ingest
   const [vaultPersonId, setVaultPersonId] = useState(persons[0]?.personId ?? '');
-  const [vaultReason, setVaultReason] = useState('Đối chiếu hồ sơ tuyển dụng / I18');
+  const [vaultReason, setVaultReason] = useState('Đối chiếu hồ sơ tuyển dụng');
   const [revealedPii, setRevealedPii] = useState<RevealedPersonPii | null>(null);
   const [ingestOpen, setIngestOpen] = useState(false);
   const [ingestPhone, setIngestPhone] = useState('0912345678');
   const [ingestNationalId, setIngestNationalId] = useState('031099001234');
   const [ingestAddress, setIngestAddress] = useState('Hải Phòng');
 
-  // Create I18 Request Modal
+  // Create Request Modal
   const [createOpen, setCreateOpen] = useState(false);
   const [newPersonId, setNewPersonId] = useState(persons[0]?.personId ?? '');
   const [newReqType, setNewReqType] = useState<DataRequest['requestType']>('ERASE');
   const [newChannel, setNewChannel] = useState('zalo');
   const [newOnBehalfOf, setNewOnBehalfOf] = useState('');
 
-  // Result of 6-location erasure
-  const [lastPurgedStores, setLastPurgedStores] = useState<string[]>([]);
+  // Result of erasure
+  const [lastPurgedCount, setLastPurgedCount] = useState<number>(0);
 
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -147,7 +151,7 @@ const PiiRequestsPage: React.FC = () => {
     if (!pid) return;
     setSubmitting(true);
     try {
-      const res = await revealPersonPii(pid, vaultReason.trim() || 'OPERATIONAL_VERIFICATION');
+      const res = await revealPersonPii(pid, vaultReason.trim() || 'Đối chiếu hồ sơ');
       setToast({ ok: res.ok, text: res.message });
       if (res.ok && res.data) {
         setRevealedPii(res.data);
@@ -210,7 +214,7 @@ const PiiRequestsPage: React.FC = () => {
       const res = await processDataRequest(action, { request_id: requestId });
       setToast({ ok: res.ok, text: res.message });
       if (res.ok && res.data?.affectedStores?.length) {
-        setLastPurgedStores(res.data.affectedStores);
+        setLastPurgedCount(res.data.affectedStores.length);
       }
     } finally {
       setSubmitting(false);
@@ -225,11 +229,9 @@ const PiiRequestsPage: React.FC = () => {
         const p = getPerson(r.personId);
         return (
           <div>
-            <p className="font-semibold text-[#0F172A]">
-              {p ? p.fullName : r.personId} · {REQUEST_TYPE_LABELS[r.requestType] ?? r.requestType}
-            </p>
-            <p className="text-xs text-[#64748B] font-mono">
-              {r.requestId} · SĐT: {p?.phoneMasked ?? '•••'} · CCCD: {p?.cccdMasked ?? '•••'}
+            <p className="font-semibold text-[#0F172A]">{p ? p.fullName : r.personId}</p>
+            <p className="text-xs text-[#64748B] tabular-nums">
+              SĐT: {p?.phoneMasked ?? '•••'} · CCCD: {p?.cccdMasked ?? '•••'}
             </p>
           </div>
         );
@@ -246,7 +248,7 @@ const PiiRequestsPage: React.FC = () => {
       key: 'due',
       header: 'Hạn xử lý',
       render: (r) => (
-        <span className="font-mono text-xs tabular-nums text-[#475569]">
+        <span className="text-xs tabular-nums text-[#475569] whitespace-nowrap">
           {formatVnDate(r.dueAt)}
         </span>
       ),
@@ -269,12 +271,12 @@ const PiiRequestsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="PII Vault & Quyền dữ liệu cá nhân (I18 / UC-24)"
-        subtitle="Giải mã PII có kiểm soát (chỉ ACT-04 / ACT-12 theo Hub), xác minh danh tính và ẩn danh/xóa PII đồng bộ trên đủ 6 vị trí lưu trữ."
-        badge={{ label: 'pgcrypto Vault · 6 vị trí xóa I18', tone: 'info' }}
+        title="Bảo mật thông tin cá nhân"
+        subtitle="Tra cứu SĐT/CCCD có kiểm soát, tiếp nhận và xử lý yêu cầu xem, sửa hoặc xóa dữ liệu cá nhân của người lao động."
         actions={
           canCreateI18 ? (
             <Button
+              size="sm"
               icon={<Plus className="w-4 h-4" />}
               onClick={() => {
                 setNewPersonId(visiblePersons[0]?.personId ?? '');
@@ -282,17 +284,17 @@ const PiiRequestsPage: React.FC = () => {
               }}
               disabled={submitting}
             >
-              Tiếp nhận yêu cầu I18
+              Tiếp nhận yêu cầu mới
             </Button>
           ) : (
-            <StatusPill label="Chế độ chỉ đọc" tone="neutral" />
+            <StatusPill label="Chỉ xem" tone="neutral" />
           )
         }
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
-          label="Tổng yêu cầu I18"
+          label="Tổng yêu cầu"
           value={dataRequests.length}
           unit="yêu cầu"
           icon={<UserX className="w-4 h-4" />}
@@ -306,14 +308,17 @@ const PiiRequestsPage: React.FC = () => {
           variant={openOrOverdue > 0 ? 'warning' : 'neutral'}
         />
         <KpiCard
-          label="Đồng ý đã ghi nhận"
-          value={consents.filter((c) => c.consentStatus === 'GRANTED').length || submissions.filter((s) => s.consentGranted).length}
+          label="Đồng ý chia sẻ"
+          value={
+            consents.filter((c) => c.consentStatus === 'GRANTED').length ||
+            submissions.filter((s) => s.consentGranted).length
+          }
           unit="lượt"
           icon={<FileCheck2 className="w-4 h-4" />}
           variant="neutral"
         />
         <KpiCard
-          label="Đã rút đồng ý (WITHDRAWN)"
+          label="Đã rút đồng ý"
           value={consents.filter((c) => c.consentStatus === 'WITHDRAWN').length}
           unit="người"
           icon={<ShieldAlert className="w-4 h-4" />}
@@ -321,18 +326,18 @@ const PiiRequestsPage: React.FC = () => {
         />
       </div>
 
-      {/* PII Vault Card */}
+      {/* Secure Lookup Card */}
       <Card>
         <CardHeader
-          title="Kho lưu trữ mã hóa PII Vault (person_pii)"
-          subtitle="Chỉ Tuyển dụng (ACT-04) hoặc Trưởng dự án (ACT-12) trong đúng Hub được giải mã SĐT/CCCD/Địa chỉ; mọi truy cập đều ghi Audit Log."
+          title="Tra cứu thông tin bảo mật (SĐT / CCCD)"
+          subtitle="Chỉ Tuyển dụng hoặc Trưởng dự án đúng khu vực mới được xem số gốc; mọi lượt xem đều được ghi nhận."
           right={<KeyRound className="w-4 h-4 text-[#1D5CE5]" />}
         />
         <CardBody className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
             <div className="md:col-span-4">
               <SelectInput
-                label="Chọn người lao động"
+                label="Người lao động"
                 value={vaultPersonId || visiblePersons[0]?.personId || ''}
                 onChange={(e) => {
                   setVaultPersonId(e.target.value);
@@ -340,13 +345,13 @@ const PiiRequestsPage: React.FC = () => {
                 }}
                 options={visiblePersons.map((p) => ({
                   value: p.personId,
-                  label: `${p.code} — ${p.fullName} (${p.phoneMasked})${p.isAnonymized ? ' [ĐÃ ẨN DANH]' : ''}`,
+                  label: `${p.fullName} (${p.phoneMasked})${p.isAnonymized ? ' — Đã ẩn danh' : ''}`,
                 }))}
               />
             </div>
             <div className="md:col-span-4">
               <TextInput
-                label="Lý do giải mã (ghi Audit Log)"
+                label="Lý do tra cứu"
                 value={vaultReason}
                 onChange={(e) => setVaultReason(e.target.value)}
               />
@@ -357,7 +362,7 @@ const PiiRequestsPage: React.FC = () => {
                 onClick={handleRevealPii}
                 disabled={submitting || visiblePersons.length === 0}
               >
-                Giải mã xem PII gốc
+                Xem SĐT / CCCD gốc
               </Button>
               {!currentRole.readOnly && (
                 <Button
@@ -366,7 +371,7 @@ const PiiRequestsPage: React.FC = () => {
                   onClick={() => setIngestOpen(true)}
                   disabled={submitting || visiblePersons.length === 0}
                 >
-                  Nhập PII vào Vault
+                  Cập nhật thông tin
                 </Button>
               )}
             </div>
@@ -385,7 +390,7 @@ const PiiRequestsPage: React.FC = () => {
       <FilterBar
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Tìm theo mã yêu cầu, mã ứng viên, họ tên..."
+        searchPlaceholder="Tìm theo họ tên người lao động..."
       >
         <div className="w-full sm:w-48">
           <SelectInput
@@ -393,8 +398,8 @@ const PiiRequestsPage: React.FC = () => {
             onChange={(e) => setStatusFilter(e.target.value)}
             options={[
               { value: 'ALL', label: 'Tất cả trạng thái' },
-              { value: 'OPEN', label: 'Đang mở' },
-              { value: 'IN_PROGRESS', label: 'Đã xác minh (Đang xử lý)' },
+              { value: 'OPEN', label: 'Mới tiếp nhận' },
+              { value: 'IN_PROGRESS', label: 'Đang xử lý' },
               { value: 'RESOLVED', label: 'Đã hoàn tất' },
               { value: 'OVERDUE', label: 'Quá hạn' },
             ]}
@@ -410,21 +415,19 @@ const PiiRequestsPage: React.FC = () => {
             rowKey={(r) => r.requestId}
             selectedKey={selected?.requestId}
             onSelectRow={(r) => setSelectedId(r.requestId)}
-            sourceFooter="Số điện thoại và CCCD luôn được che mặc định trên giao diện."
+            sourceFooter="Số điện thoại và CCCD luôn được che mặc định trên toàn bộ giao diện."
           />
 
           <Card>
             <CardHeader
-              title="Chính sách lưu trữ hồ sơ (retention_policies)"
-              subtitle="Thời hạn lưu trữ và tự động ẩn thông tin theo quy định I18"
+              title="Chính sách lưu trữ hồ sơ"
+              subtitle="Thời hạn lưu trữ và tự động ẩn thông tin khi hết hạn"
             />
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
                   <tr className="bg-[#F1F5FA] border-b border-[#E4EAF2] text-xs font-semibold text-[#475569]">
-                    <th className="px-4 py-2.5">Mã</th>
                     <th className="px-4 py-2.5">Nhóm dữ liệu</th>
-                    <th className="px-4 py-2.5">Bảng mục tiêu</th>
                     <th className="px-4 py-2.5">Phạm vi</th>
                     <th className="px-4 py-2.5">Thời hạn</th>
                     <th className="px-4 py-2.5">Xử lý hết hạn</th>
@@ -434,21 +437,15 @@ const PiiRequestsPage: React.FC = () => {
                 <tbody className="divide-y divide-[#E4EAF2]">
                   {retentionPolicies.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-6 text-center text-xs text-[#64748B]">
-                        Chưa có chính sách lưu trữ nào được cấu hình trong hệ thống.
+                      <td colSpan={5} className="px-4 py-6 text-center text-xs text-[#64748B]">
+                        Chưa có chính sách lưu trữ nào được cấu hình.
                       </td>
                     </tr>
                   ) : (
                     retentionPolicies.map((rp) => (
-                      <tr key={rp.retentionPolicyId}>
-                        <td className="px-4 py-2.5 font-mono text-xs text-[#1D5CE5] whitespace-nowrap">
-                          {rp.retentionPolicyId}
-                        </td>
+                      <tr key={rp.retentionPolicyId} data-policy-id={rp.retentionPolicyId}>
                         <td className="px-4 py-2.5 font-medium text-[#0F172A]">
                           {rp.dataCategory}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono text-xs text-[#475569]">
-                          {rp.targetTable}
                         </td>
                         <td className="px-4 py-2.5 text-xs text-[#475569]">{rp.targetScope}</td>
                         <td className="px-4 py-2.5 text-[#475569] tabular-nums whitespace-nowrap">
@@ -473,55 +470,42 @@ const PiiRequestsPage: React.FC = () => {
           {selected && (
             <Card>
               <CardHeader
-                title={`Chi tiết yêu cầu — ${selected.requestId}`}
+                title={getPerson(selected.personId)?.fullName ?? selected.personId}
                 subtitle={REQUEST_TYPE_LABELS[selected.requestType] ?? selected.requestType}
                 right={<L3StatusPill status={selected.status} />}
               />
               <CardBody className="space-y-4">
-                <Callout tone="info" title="Xác minh & Xóa 6 vị trí PII (UC-24)">
-                  <p>
-                    Bắt buộc xác minh danh tính (<code className="font-mono">VERIFY</code>) trước khi thực thi xóa/ẩn danh (<code className="font-mono">EXECUTE</code>) trên đủ 6 vị trí: <code className="font-mono">person_pii</code>, <code className="font-mono">application_submissions</code>, <code className="font-mono">checkpoint_observations</code>, <code className="font-mono">support_cases</code>, <code className="font-mono">workspace_documents</code> và <code className="font-mono">backups_purge_queue</code>.
-                  </p>
+                <Callout tone="info" title="Quy trình xử lý">
+                  Cần xác minh danh tính người gửi trước khi thực hiện xóa hoặc ẩn thông tin đồng bộ trên toàn hệ thống.
                 </Callout>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <ReadOnlyField
-                    label="Người lao động"
-                    value={getPerson(selected.personId)?.fullName ?? selected.personId}
-                  />
-                  <ReadOnlyField label="Hạn xử lý" value={formatVnDate(selected.dueAt)} mono />
-                  <ReadOnlyField
                     label="Trạng thái xác minh"
-                    value={selected.verificationStatus ?? 'CHƯA XÁC MINH'}
-                    mono
+                    value={
+                      VERIFICATION_STATUS_LABELS[selected.verificationStatus ?? 'PENDING'] ??
+                      'Chưa xác minh'
+                    }
                   />
+                  <ReadOnlyField label="Hạn xử lý" value={formatVnDate(selected.dueAt)} />
                   <ReadOnlyField
                     label="Kênh tiếp nhận"
                     value={formatIntakeChannel(selected.onBehalfOfMeta.intakeChannel)}
                   />
+                  <ReadOnlyField
+                    label="Người ghi nhận"
+                    value={resolveUserName(selected.onBehalfOfMeta.recordedBy)}
+                  />
                 </div>
 
-                <ReadOnlyField
-                  label="Người ghi nhận & Người gửi"
-                  value={`${resolveUserName(selected.onBehalfOfMeta.recordedBy)} · ${selected.onBehalfOfMeta.onBehalfOf}`}
-                />
-
-                {lastPurgedStores.length > 0 && (
-                  <Callout tone="success" title="Đã xử lý đồng bộ trên 6 vị trí lưu trữ PII">
-                    <ul className="list-disc pl-4 text-xs space-y-0.5">
-                      {lastPurgedStores.map((st) => (
-                        <li key={st} className="font-mono">
-                          {st}
-                        </li>
-                      ))}
-                    </ul>
+                {lastPurgedCount > 0 && (
+                  <Callout tone="success" title="Đã hoàn tất xóa/ẩn thông tin">
+                    Thông tin cá nhân đã được xử lý đồng bộ trên {lastPurgedCount} nơi lưu trữ trong hệ thống.
                   </Callout>
                 )}
 
                 <div className="pt-2 border-t border-[#E4EAF2] space-y-2">
-                  <p className="text-xs font-semibold text-[#475569]">
-                    Quy trình xử lý yêu cầu I18
-                  </p>
+                  <p className="text-xs font-semibold text-[#475569]">Thao tác xử lý</p>
                   {canExecuteI18 ? (
                     <div className="flex flex-wrap gap-2">
                       <Button
@@ -530,7 +514,7 @@ const PiiRequestsPage: React.FC = () => {
                         disabled={submitting || selected.verificationStatus === 'VERIFIED'}
                         onClick={() => handleProcessAction(selected.requestId, 'VERIFY')}
                       >
-                        1. Xác minh danh tính (VERIFY)
+                        1. Xác minh danh tính
                       </Button>
                       <Button
                         size="sm"
@@ -539,7 +523,7 @@ const PiiRequestsPage: React.FC = () => {
                         disabled={submitting || selected.status === 'RESOLVED'}
                         onClick={() => handleProcessAction(selected.requestId, 'EXECUTE')}
                       >
-                        2. Thực thi xóa 6 vị trí
+                        2. Thực hiện xóa / ẩn danh
                       </Button>
                       <Button
                         size="sm"
@@ -547,16 +531,16 @@ const PiiRequestsPage: React.FC = () => {
                         disabled={submitting || selected.status === 'RESOLVED'}
                         onClick={() => handleProcessAction(selected.requestId, 'WITHDRAW_CONSENT')}
                       >
-                        Rút đồng ý (Chặn Job Fit)
+                        Rút đồng ý chia sẻ
                       </Button>
                     </div>
                   ) : (
                     <LockedButton
-                      label="Xác minh & Thực thi xóa PII"
+                      label="Xác minh & Thực hiện xóa thông tin"
                       reason={
                         currentRole.readOnly
-                          ? 'Tài khoản này ở chế độ Chỉ xem.'
-                          : 'Chỉ Pháp chế (ACT-11), IT (ACT-14) hoặc Trưởng dự án (ACT-12) được xác minh & thực thi I18.'
+                          ? 'Tài khoản này chỉ có quyền xem.'
+                          : 'Chỉ Pháp chế, Quản trị hệ thống hoặc Trưởng dự án được xử lý yêu cầu này.'
                       }
                     />
                   )}
@@ -567,8 +551,8 @@ const PiiRequestsPage: React.FC = () => {
 
           <Card>
             <CardHeader
-              title="Trạng thái đồng ý dữ liệu cá nhân (consents)"
-              subtitle="Rút đồng ý (WITHDRAWN) sẽ tự động chặn chấm Job Fit mới"
+              title="Trạng thái đồng ý chia sẻ thông tin"
+              subtitle="Người lao động rút đồng ý sẽ không được chấm điểm đánh giá mới"
             />
             <CardBody className="space-y-2.5">
               {consents.length === 0
@@ -581,7 +565,7 @@ const PiiRequestsPage: React.FC = () => {
                         <p className="font-semibold text-[#0F172A] truncate">
                           {s.fullName} ({s.phoneMasked})
                         </p>
-                        <p className="text-[#64748B] font-mono">Mã biên nhận: {s.receiptId}</p>
+                        <p className="text-[#64748B]">Biên nhận: {s.receiptId}</p>
                       </div>
                       <StatusPill label="Đã đồng ý" tone="success" />
                     </div>
@@ -593,9 +577,9 @@ const PiiRequestsPage: React.FC = () => {
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-[#0F172A] truncate">
-                          {c.personId ? getPerson(c.personId)?.fullName ?? c.personId : 'Ứng viên công khai'} · {c.noticeVersion}
+                          {c.personId ? getPerson(c.personId)?.fullName ?? c.personId : 'Ứng viên trực tuyến'}
                         </p>
-                        <p className="text-[#64748B] font-mono">{c.consentId}</p>
+                        <p className="text-[#64748B]">Phiên bản thông báo: {c.noticeVersion}</p>
                       </div>
                       <StatusPill
                         label={c.consentStatus === 'WITHDRAWN' ? 'Đã rút đồng ý' : 'Đã đồng ý'}
@@ -612,28 +596,28 @@ const PiiRequestsPage: React.FC = () => {
       <Modal
         open={ingestOpen}
         onClose={() => setIngestOpen(false)}
-        title="Mã hóa & Lưu PII vào Vault (person_pii)"
-        subtitle="Dữ liệu gốc được mã hóa pgcrypto trong PostgreSQL và trả về bản che hiển thị."
+        title="Cập nhật thông tin bảo mật"
+        subtitle="Thông tin gốc sẽ được mã hóa an toàn và tự động che trên giao diện."
         footer={
           <>
             <Button variant="secondary" onClick={() => setIngestOpen(false)}>
               Hủy
             </Button>
             <Button onClick={handleIngestPii} disabled={submitting}>
-              {submitting ? 'Đang mã hóa...' : 'Lưu vào Vault'}
+              {submitting ? 'Đang lưu...' : 'Lưu thông tin'}
             </Button>
           </>
         }
       >
         <form onSubmit={handleIngestPii} className="space-y-3">
           <TextInput
-            label="Số điện thoại thật"
+            label="Số điện thoại"
             required
             value={ingestPhone}
             onChange={(e) => setIngestPhone(e.target.value)}
           />
           <TextInput
-            label="Số CCCD thật"
+            label="Số CCCD"
             required
             value={ingestNationalId}
             onChange={(e) => setIngestNationalId(e.target.value)}
@@ -650,7 +634,7 @@ const PiiRequestsPage: React.FC = () => {
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="Tiếp nhận yêu cầu dữ liệu cá nhân I18 (UC-24)"
+        title="Tiếp nhận yêu cầu dữ liệu cá nhân"
         subtitle="Ghi nhận yêu cầu xem, sửa, xóa/ẩn danh hoặc rút lại đồng ý của người lao động."
         footer={
           <>
@@ -658,7 +642,7 @@ const PiiRequestsPage: React.FC = () => {
               Hủy
             </Button>
             <Button onClick={handleCreateDataRequest} disabled={submitting}>
-              {submitting ? 'Đang tạo...' : 'Tạo yêu cầu I18'}
+              {submitting ? 'Đang tạo...' : 'Tạo yêu cầu'}
             </Button>
           </>
         }
@@ -671,7 +655,7 @@ const PiiRequestsPage: React.FC = () => {
             onChange={(e) => setNewPersonId(e.target.value)}
             options={visiblePersons.map((p) => ({
               value: p.personId,
-              label: `${p.code} — ${p.fullName}`,
+              label: p.fullName,
             }))}
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -680,10 +664,10 @@ const PiiRequestsPage: React.FC = () => {
               value={newReqType}
               onChange={(e) => setNewReqType(e.target.value as DataRequest['requestType'])}
               options={[
-                { value: 'ERASE', label: 'Xóa / Ẩn danh (ERASE)' },
-                { value: 'WITHDRAW_CONSENT', label: 'Rút đồng ý (WITHDRAW_CONSENT)' },
-                { value: 'ACCESS', label: 'Xem dữ liệu (ACCESS)' },
-                { value: 'RECTIFY', label: 'Chỉnh sửa dữ liệu (RECTIFY)' },
+                { value: 'ERASE', label: 'Xóa / Ẩn danh thông tin' },
+                { value: 'WITHDRAW_CONSENT', label: 'Rút lại đồng ý chia sẻ' },
+                { value: 'ACCESS', label: 'Xem dữ liệu cá nhân' },
+                { value: 'RECTIFY', label: 'Chỉnh sửa thông tin' },
               ]}
             />
             <SelectInput
@@ -699,10 +683,10 @@ const PiiRequestsPage: React.FC = () => {
             />
           </div>
           <TextInput
-            label="Người gửi yêu cầu (on_behalf_of)"
+            label="Người gửi thay (nếu có)"
             value={newOnBehalfOf}
             onChange={(e) => setNewOnBehalfOf(e.target.value)}
-            placeholder="Để trống sẽ tự điền tên người lao động"
+            placeholder="Để trống nếu người lao động tự gửi"
           />
         </form>
       </Modal>

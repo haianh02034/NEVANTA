@@ -5,7 +5,6 @@ import {
   ShieldCheck,
   Plus,
   CheckCircle2,
-  ScrollText,
   Layers,
 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
@@ -24,7 +23,6 @@ import {
   UnderlineTabs,
   L3StatusPill,
   StatusPill,
-  Callout,
   Button,
   LockedButton,
   ReadOnlyField,
@@ -39,6 +37,44 @@ const formatVnDate = (iso?: string) => {
   if (!iso) return '—';
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+};
+
+const FEE_TYPE_LABELS: Record<string, string> = {
+  START_FEE: 'Phí nhận việc',
+  START: 'Phí nhận việc',
+  BONUS_D30_K03A: 'Thưởng gắn bó 30 ngày',
+  BONUS_D60_K03A: 'Thưởng gắn bó 60 ngày',
+  BONUS_D90_K03A: 'Thưởng gắn bó 90 ngày',
+  PARTNER_SOURCE_FEE: 'Phí nguồn đối tác',
+};
+
+const MILESTONE_LABELS: Record<string, string> = {
+  START: 'Nhận việc',
+  D1: 'Ngày đi làm đầu tiên',
+  D30: 'Mốc 30 ngày',
+  D60: 'Mốc 60 ngày',
+  D90: 'Mốc 90 ngày',
+};
+
+const METRIC_LABELS: Record<string, string> = {
+  START: 'Đi làm ngày đầu',
+  K03A: 'Làm việc tại khách hàng',
+  K03B: 'Việc làm bên ngoài',
+};
+
+const STACKING_LABELS: Record<string, string> = {
+  ADDITIVE: 'Cộng dồn',
+  REPLACE: 'Thay thế mốc 30 ngày',
+};
+
+const SERVICE_LINE_LABELS: Record<string, string> = {
+  RPO: 'Tuyển dụng theo dự án',
+  STAFFING: 'Cung ứng lao động',
+};
+
+const POLICY_TYPE_LABELS: Record<string, string> = {
+  STANDARD_RPO: 'Khung phí chuẩn',
+  ENTERPRISE_RPO: 'Khung phí doanh nghiệp',
 };
 
 const ContractsPage: React.FC = () => {
@@ -105,6 +141,17 @@ const ContractsPage: React.FC = () => {
     [customers, isHubVisible]
   );
 
+  const getCustomer = (customerId: string) => customers.find((c) => c.customerId === customerId);
+  const getAppendix = (appendixId: string) => appendices.find((a) => a.appendixId === appendixId);
+  const getHubName = (hubId?: string) => hubs.find((h) => h.hubId === hubId)?.name ?? hubId ?? '—';
+
+  const getAppendixDisplay = (appendixId: string) => {
+    const apx = getAppendix(appendixId);
+    if (!apx) return appendixId;
+    const cust = getCustomer(apx.customerId);
+    return cust ? `${apx.code} · ${cust.name}` : apx.code;
+  };
+
   const filteredAppendices = useMemo(() => {
     return appendices
       .filter((a) => statusFilter === 'ALL' || a.status === statusFilter)
@@ -126,21 +173,16 @@ const ContractsPage: React.FC = () => {
       .filter((fr) => {
         if (!search.trim()) return true;
         const q = search.toLowerCase();
-        return (
-          fr.feeRuleId.toLowerCase().includes(q) ||
-          fr.feeType.toLowerCase().includes(q) ||
-          fr.appendixId.toLowerCase().includes(q)
-        );
+        const label = (FEE_TYPE_LABELS[fr.feeType] ?? fr.feeType).toLowerCase();
+        const apxLabel = getAppendixDisplay(fr.appendixId).toLowerCase();
+        return label.includes(q) || apxLabel.includes(q) || fr.feeType.toLowerCase().includes(q);
       });
-  }, [feeRules, statusFilter, search]);
+  }, [feeRules, statusFilter, search, appendices, customers]);
 
   const selected =
     filteredAppendices.find((a) => a.appendixId === selectedId) ?? filteredAppendices[0] ?? null;
   const selectedRule =
     filteredRules.find((r) => r.feeRuleId === selectedRuleId) ?? filteredRules[0] ?? null;
-
-  const getCustomer = (customerId: string) => customers.find((c) => c.customerId === customerId);
-  const getHubName = (hubId?: string) => hubs.find((h) => h.hubId === hubId)?.name ?? hubId ?? '—';
 
   const avgStartFee = filteredAppendices.length
     ? Math.round(filteredAppendices.reduce((s, a) => s + a.startFee, 0) / filteredAppendices.length)
@@ -208,7 +250,7 @@ const ContractsPage: React.FC = () => {
     e.preventDefault();
     const apxId = ruleAppendixId || appendices[0]?.appendixId || '';
     if (!apxId) {
-      setToast({ ok: false, text: 'Cần chọn Phụ lục hợp đồng trước khi tạo quy tắc phí.' });
+      setToast({ ok: false, text: 'Cần chọn phụ lục hợp đồng trước khi tạo biểu phí.' });
       return;
     }
     setSubmitting(true);
@@ -248,17 +290,38 @@ const ContractsPage: React.FC = () => {
     }
   };
 
+  const openPrimaryCreateModal = () => {
+    if (tab === 'policies') {
+      setPolCustomerId(visibleCustomers[0]?.customerId ?? 'KH-01');
+      setPolicyModalOpen(true);
+    } else if (tab === 'feerules') {
+      setRuleAppendixId(appendices[0]?.appendixId ?? '');
+      setRuleModalOpen(true);
+    } else {
+      setApxCustomerId(visibleCustomers[0]?.customerId ?? 'KH-01');
+      setApxPolicyId(contractPolicies[0]?.policyId ?? '');
+      setApxModalOpen(true);
+    }
+  };
+
+  const primaryActionLabel =
+    tab === 'policies'
+      ? 'Thêm chính sách'
+      : tab === 'feerules'
+      ? 'Thêm quy tắc phí'
+      : 'Thêm phụ lục';
+
   const appendixColumns: DataTableColumn<ContractAppendix>[] = [
     {
       key: 'code',
-      header: 'Khách hàng / Phụ lục',
+      header: 'Khách hàng & Phụ lục',
       render: (a) => {
         const c = getCustomer(a.customerId);
         return (
           <div>
             <p className="font-semibold text-[#0F172A]">{c?.name ?? a.customerId}</p>
             <p className="text-xs text-[#64748B]">
-              {a.code} ({a.appendixId}) · {a.serviceLine}
+              Số phụ lục: {a.code} · {SERVICE_LINE_LABELS[a.serviceLine] ?? a.serviceLine}
             </p>
           </div>
         );
@@ -266,20 +329,20 @@ const ContractsPage: React.FC = () => {
     },
     {
       key: 'fees',
-      header: 'Đơn giá phí',
+      header: 'Đơn giá',
       align: 'right',
       render: (a) => (
         <div className="tabular-nums">
           <p className="font-semibold text-[#0F172A]">{a.startFee.toLocaleString('vi-VN')} đ</p>
           <p className="text-xs text-[#64748B]">
-            D30: +{a.bonusD30Fee.toLocaleString('vi-VN')} đ
+            Mốc 30 ngày: +{a.bonusD30Fee.toLocaleString('vi-VN')} đ
           </p>
         </div>
       ),
     },
     {
       key: 'window',
-      header: 'Thời hạn hiệu lực',
+      header: 'Hiệu lực',
       render: (a) => (
         <span className="text-xs tabular-nums text-[#475569] whitespace-nowrap">
           {formatVnDate(a.effectiveFrom)} – {formatVnDate(a.effectiveTo)}
@@ -296,25 +359,24 @@ const ContractsPage: React.FC = () => {
   const ruleColumns: DataTableColumn<FeeRule>[] = [
     {
       key: 'rule',
-      header: 'Quy tắc phí & Phụ lục',
+      header: 'Loại phí & Phụ lục',
       render: (fr) => (
         <div>
-          <p className="font-semibold text-[#0F172A]">{fr.feeType}</p>
-          <p className="text-xs text-[#64748B] font-mono">
-            {fr.feeRuleId} · Phụ lục {fr.appendixId}
+          <p className="font-semibold text-[#0F172A]">
+            {FEE_TYPE_LABELS[fr.feeType] ?? fr.feeType}
           </p>
+          <p className="text-xs text-[#64748B]">{getAppendixDisplay(fr.appendixId)}</p>
         </div>
       ),
     },
     {
       key: 'metric',
-      header: 'Mốc & Chỉ số',
+      header: 'Mốc & Cách tính',
       render: (fr) => (
         <div className="flex items-center gap-1.5 flex-wrap">
-          <StatusPill label={fr.triggerMilestone} tone="info" />
-          <StatusPill label={fr.eligibleMetric} tone="success" />
+          <StatusPill label={MILESTONE_LABELS[fr.triggerMilestone] ?? fr.triggerMilestone} tone="info" />
           <StatusPill
-            label={fr.stackingMode}
+            label={STACKING_LABELS[fr.stackingMode] ?? fr.stackingMode}
             tone={fr.stackingMode === 'REPLACE' ? 'warning' : 'neutral'}
           />
         </div>
@@ -340,14 +402,15 @@ const ContractsPage: React.FC = () => {
   const policyColumns: DataTableColumn<ContractPolicy>[] = [
     {
       key: 'pol',
-      header: 'Chính sách & Khách hàng',
+      header: 'Khách hàng & Dịch vụ',
       render: (p) => (
         <div>
           <p className="font-semibold text-[#0F172A]">
             {getCustomer(p.customerId)?.name ?? p.customerId}
           </p>
           <p className="text-xs text-[#64748B]">
-            {p.policyId} · {p.serviceLine} ({p.policyType})
+            {SERVICE_LINE_LABELS[p.serviceLine] ?? p.serviceLine} ·{' '}
+            {POLICY_TYPE_LABELS[p.policyType] ?? p.policyType}
           </p>
         </div>
       ),
@@ -357,16 +420,21 @@ const ContractsPage: React.FC = () => {
       header: 'Khung phí chuẩn',
       align: 'right',
       render: (p) => (
-        <span className="tabular-nums text-xs">
-          Start {p.startFeeVnd.toLocaleString('vi-VN')}đ / D30 {p.bonusD30Vnd.toLocaleString('vi-VN')}đ
-        </span>
+        <div className="tabular-nums text-xs">
+          <p className="font-semibold text-[#0F172A]">
+            Nhận việc: {p.startFeeVnd.toLocaleString('vi-VN')} đ
+          </p>
+          <p className="text-[#64748B]">
+            Mốc 30 ngày: +{p.bonusD30Vnd.toLocaleString('vi-VN')} đ
+          </p>
+        </div>
       ),
     },
     {
       key: 'window',
       header: 'Hiệu lực',
       render: (p) => (
-        <span className="text-xs tabular-nums text-[#475569]">
+        <span className="text-xs tabular-nums text-[#475569] whitespace-nowrap">
           {formatVnDate(p.effectiveFrom)} – {formatVnDate(p.effectiveTo)}
         </span>
       ),
@@ -381,56 +449,27 @@ const ContractsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Hợp đồng, Phụ lục & Quy tắc tính phí (UC-19)"
-        subtitle="Quản lý chính sách hợp đồng, phụ lục và quy tắc phí (chặn K03B & chống chồng lấn hiệu lực)."
-        badge={{ label: 'Cấm K03B · Không chồng lấn', tone: 'info' }}
+        title="Hợp đồng & Biểu phí"
+        subtitle="Quản lý phụ lục hợp đồng, biểu phí theo mốc và chính sách bảo hành cho từng khách hàng."
         actions={
           canCreate ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Plus className="w-3.5 h-3.5" />}
-                onClick={() => {
-                  setPolCustomerId(visibleCustomers[0]?.customerId ?? 'KH-01');
-                  setPolicyModalOpen(true);
-                }}
-              >
-                Tạo Chính sách
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Plus className="w-3.5 h-3.5" />}
-                onClick={() => {
-                  setApxCustomerId(visibleCustomers[0]?.customerId ?? 'KH-01');
-                  setApxPolicyId(contractPolicies[0]?.policyId ?? '');
-                  setApxModalOpen(true);
-                }}
-              >
-                Tạo Phụ lục
-              </Button>
-              <Button
-                size="sm"
-                icon={<Plus className="w-3.5 h-3.5" />}
-                onClick={() => {
-                  setRuleAppendixId(appendices[0]?.appendixId ?? '');
-                  setRuleModalOpen(true);
-                }}
-              >
-                Tạo Quy tắc phí
-              </Button>
-            </div>
+            <Button
+              size="sm"
+              icon={<Plus className="w-3.5 h-3.5" />}
+              onClick={openPrimaryCreateModal}
+            >
+              {primaryActionLabel}
+            </Button>
           ) : (
             <StatusPill
-              label={currentRole.readOnly ? 'Chế độ chỉ xem' : 'Chỉ BD / Tài chính / ACT-12'}
+              label={currentRole.readOnly ? 'Chỉ xem' : 'Chỉ Kinh doanh / Tài chính / Trưởng dự án'}
               tone="neutral"
             />
           )
         }
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
           label="Phụ lục đang hiệu lực"
           value={appendices.filter((a) => a.status === 'ACTIVE').length}
@@ -448,7 +487,7 @@ const ContractsPage: React.FC = () => {
         <KpiCard
           label="Phí nhận việc trung bình"
           value={avgStartFee.toLocaleString('vi-VN')}
-          unit="VNĐ"
+          unit="đ"
           icon={<CalendarRange className="w-4 h-4" />}
           variant="neutral"
         />
@@ -466,8 +505,8 @@ const ContractsPage: React.FC = () => {
           <UnderlineTabs
             tabs={[
               { id: 'appendices', label: 'Phụ lục hợp đồng', count: appendices.length },
-              { id: 'feerules', label: 'Quy tắc phí (Fee Rules)', count: feeRules.length },
-              { id: 'policies', label: 'Chính sách hợp đồng', count: contractPolicies.length },
+              { id: 'feerules', label: 'Quy tắc tính phí', count: feeRules.length },
+              { id: 'policies', label: 'Chính sách khung', count: contractPolicies.length },
             ]}
             activeId={tab}
             onChange={(id) => setTab(id as typeof tab)}
@@ -477,7 +516,7 @@ const ContractsPage: React.FC = () => {
           <FilterBar
             searchValue={search}
             onSearchChange={setSearch}
-            searchPlaceholder="Tìm theo tên khách hàng, mã phụ lục, mã quy tắc..."
+            searchPlaceholder="Tìm theo tên khách hàng, số phụ lục, loại phí..."
           >
             <div className="w-full sm:w-48">
               <SelectInput
@@ -485,8 +524,8 @@ const ContractsPage: React.FC = () => {
                 onChange={(e) => setStatusFilter(e.target.value)}
                 options={[
                   { value: 'ALL', label: 'Tất cả trạng thái' },
-                  { value: 'ACTIVE', label: 'Đang hoạt động' },
-                  { value: 'DRAFT', label: 'Bản nháp (DRAFT)' },
+                  { value: 'ACTIVE', label: 'Đang hiệu lực' },
+                  { value: 'DRAFT', label: 'Bản nháp' },
                   { value: 'EXPIRED', label: 'Hết hiệu lực' },
                 ]}
               />
@@ -502,7 +541,7 @@ const ContractsPage: React.FC = () => {
                   rowKey={(a) => a.appendixId}
                   selectedKey={selected?.appendixId}
                   onSelectRow={(a) => setSelectedId(a.appendixId)}
-                  sourceFooter="Các phụ lục cùng khách hàng không được chồng lấn thời gian hiệu lực"
+                  sourceFooter="Các phụ lục cùng khách hàng không được trùng khoảng thời gian hiệu lực."
                 />
               </div>
 
@@ -511,18 +550,23 @@ const ContractsPage: React.FC = () => {
                   <Card>
                     <CardHeader
                       title={getCustomer(selected.customerId)?.name ?? selected.customerId}
-                      subtitle={`Phụ lục ${selected.code} · ${selected.serviceLine}`}
+                      subtitle={`Phụ lục ${selected.code}`}
                       right={<L3StatusPill status={selected.status} />}
                     />
                     <CardBody className="space-y-4">
                       <HighlightMetricBar
                         label="Tổng phí chuẩn (Nhận việc + Mốc 30 ngày)"
-                        sublabel={`Bảo hành ${selected.warrantyDays} ngày · Mô hình ${selected.feeModel ?? 'ADDITIVE'}`}
-                        value={`${(selected.startFee + selected.bonusD30Fee).toLocaleString('vi-VN')} VNĐ`}
+                        sublabel={`Bảo hành ${selected.warrantyDays} ngày · ${
+                          STACKING_LABELS[selected.feeModel ?? 'ADDITIVE'] ?? 'Cộng dồn'
+                        }`}
+                        value={`${(selected.startFee + selected.bonusD30Fee).toLocaleString('vi-VN')} đ`}
                       />
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <ReadOnlyField label="Dòng dịch vụ" value={selected.serviceLine} />
+                        <ReadOnlyField
+                          label="Dịch vụ"
+                          value={SERVICE_LINE_LABELS[selected.serviceLine] ?? selected.serviceLine}
+                        />
                         <ReadOnlyField
                           label="Cụm vận hành"
                           value={getHubName(getCustomer(selected.customerId)?.hubId)}
@@ -548,21 +592,21 @@ const ContractsPage: React.FC = () => {
                               }
                               disabled={submitting}
                             >
-                              {submitting ? 'Đang duyệt...' : 'Phê duyệt kích hoạt Phụ lục (ACT-12)'}
+                              {submitting ? 'Đang duyệt...' : 'Phê duyệt áp dụng phụ lục'}
                             </Button>
                           ) : (
                             <LockedButton
-                              label="Phê duyệt Phụ lục"
-                              reason="Chỉ Trưởng dự án (ACT-12) được kích hoạt phụ lục."
+                              label="Phê duyệt phụ lục"
+                              reason="Chỉ Trưởng dự án được phê duyệt áp dụng phụ lục."
                             />
                           )}
                         </div>
                       )}
 
                       <div className="flex items-center justify-between pt-2 border-t border-[#E4EAF2] text-xs text-[#64748B]">
-                        <span>Phê duyệt bởi: {resolveUserName(selected.approvedBy)}</span>
+                        <span>Người duyệt: {resolveUserName(selected.approvedBy)}</span>
                         <StatusPill
-                          label={selected.status === 'ACTIVE' ? 'Đang hiệu lực' : 'Chưa kích hoạt'}
+                          label={selected.status === 'ACTIVE' ? 'Đang áp dụng' : 'Chưa áp dụng'}
                           tone={selected.status === 'ACTIVE' ? 'success' : 'warning'}
                         />
                       </div>
@@ -582,22 +626,24 @@ const ContractsPage: React.FC = () => {
                   rowKey={(r) => r.feeRuleId}
                   selectedKey={selectedRule?.feeRuleId}
                   onSelectRow={(r) => setSelectedRuleId(r.feeRuleId)}
-                  sourceFooter="Quy tắc phí cấm K03B (TM-02) và chặn chồng lấn ngày hiệu lực khi ACTIVE"
+                  sourceFooter="Chỉ tính phí cho lao động làm việc tại khách hàng, không chồng lấn thời gian hiệu lực."
                 />
               </div>
               <div className="lg:col-span-5">
                 {selectedRule && (
                   <Card>
                     <CardHeader
-                      title={`Chi tiết quy tắc — ${selectedRule.feeRuleId}`}
-                      subtitle={`Phụ lục ${selectedRule.appendixId}`}
+                      title={FEE_TYPE_LABELS[selectedRule.feeType] ?? selectedRule.feeType}
+                      subtitle={getAppendixDisplay(selectedRule.appendixId)}
                       right={<L3StatusPill status={selectedRule.status} />}
                     />
                     <CardBody className="space-y-3.5">
                       <HighlightMetricBar
-                        label={`${selectedRule.feeType} (${selectedRule.triggerMilestone})`}
-                        sublabel={`Chỉ số tính phí: ${selectedRule.eligibleMetric} · Stacking: ${selectedRule.stackingMode}`}
-                        value={`${selectedRule.feeValue.toLocaleString('vi-VN')} VNĐ`}
+                        label={MILESTONE_LABELS[selectedRule.triggerMilestone] ?? selectedRule.triggerMilestone}
+                        sublabel={`Điều kiện: ${
+                          METRIC_LABELS[selectedRule.eligibleMetric] ?? selectedRule.eligibleMetric
+                        }`}
+                        value={`${selectedRule.feeValue.toLocaleString('vi-VN')} đ`}
                       />
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <ReadOnlyField
@@ -609,12 +655,8 @@ const ContractsPage: React.FC = () => {
                           value={formatVnDate(selectedRule.effectiveTo)}
                         />
                         <ReadOnlyField
-                          label="Chế độ cộng dồn (ERD-09)"
-                          value={
-                            selectedRule.stackingMode === 'REPLACE'
-                              ? 'REPLACE (thay thế D30)'
-                              : 'ADDITIVE (cộng dồn)'
-                          }
+                          label="Cách tính cộng dồn"
+                          value={STACKING_LABELS[selectedRule.stackingMode] ?? selectedRule.stackingMode}
                         />
                         <ReadOnlyField
                           label="Thời hạn bảo hành"
@@ -633,12 +675,12 @@ const ContractsPage: React.FC = () => {
                               }
                               disabled={submitting}
                             >
-                              {submitting ? 'Đang kích hoạt...' : 'Duyệt kích hoạt Quy tắc phí (ACT-12)'}
+                              {submitting ? 'Đang duyệt...' : 'Phê duyệt áp dụng quy tắc'}
                             </Button>
                           ) : (
                             <LockedButton
-                              label="Duyệt kích hoạt Quy tắc phí"
-                              reason="Chỉ Trưởng dự án (ACT-12) được phê duyệt kích hoạt quy tắc phí."
+                              label="Phê duyệt quy tắc phí"
+                              reason="Chỉ Trưởng dự án được phê duyệt áp dụng quy tắc tính phí."
                             />
                           )}
                         </div>
@@ -655,7 +697,7 @@ const ContractsPage: React.FC = () => {
               columns={policyColumns}
               data={contractPolicies}
               rowKey={(p) => p.policyId}
-              sourceFooter="Bảng contract_policies — Khung chính sách hợp đồng theo khách hàng"
+              sourceFooter="Khung chính sách phí và bảo hành áp dụng theo từng khách hàng."
             />
           )}
         </CardBody>
@@ -665,15 +707,15 @@ const ContractsPage: React.FC = () => {
       <Modal
         open={policyModalOpen}
         onClose={() => setPolicyModalOpen(false)}
-        title="Tạo Chính sách Hợp đồng mới"
-        subtitle="Thiết lập khung phí chuẩn & thời hạn bảo hành cho khách hàng."
+        title="Thêm chính sách khung"
+        subtitle="Thiết lập khung phí chuẩn và thời hạn bảo hành cho khách hàng."
         footer={
           <>
             <Button variant="secondary" onClick={() => setPolicyModalOpen(false)}>
               Hủy
             </Button>
             <Button onClick={handleCreatePolicy} disabled={submitting}>
-              {submitting ? 'Đang lưu...' : 'Tạo Chính sách'}
+              {submitting ? 'Đang lưu...' : 'Lưu chính sách'}
             </Button>
           </>
         }
@@ -685,15 +727,23 @@ const ContractsPage: React.FC = () => {
             onChange={(e) => setPolCustomerId(e.target.value)}
             options={visibleCustomers.map((c) => ({ value: c.customerId, label: c.name }))}
           />
-          <TextInput
-            label="Dòng dịch vụ"
+          <SelectInput
+            label="Dịch vụ"
             value={polServiceLine}
             onChange={(e) => setPolServiceLine(e.target.value)}
+            options={[
+              { value: 'RPO', label: 'Tuyển dụng theo dự án' },
+              { value: 'STAFFING', label: 'Cung ứng lao động' },
+            ]}
           />
-          <TextInput
+          <SelectInput
             label="Loại chính sách"
             value={polType}
             onChange={(e) => setPolType(e.target.value)}
+            options={[
+              { value: 'STANDARD_RPO', label: 'Khung phí chuẩn' },
+              { value: 'ENTERPRISE_RPO', label: 'Khung phí doanh nghiệp' },
+            ]}
           />
           <TextInput
             label="Bảo hành (ngày)"
@@ -702,13 +752,13 @@ const ContractsPage: React.FC = () => {
             onChange={(e) => setPolWarranty(e.target.value)}
           />
           <TextInput
-            label="Phí nhận việc (VNĐ)"
+            label="Phí nhận việc (đ)"
             type="number"
             value={polStartFee}
             onChange={(e) => setPolStartFee(e.target.value)}
           />
           <TextInput
-            label="Thưởng D30 (VNĐ)"
+            label="Thưởng mốc 30 ngày (đ)"
             type="number"
             value={polBonusD30}
             onChange={(e) => setPolBonusD30(e.target.value)}
@@ -732,15 +782,15 @@ const ContractsPage: React.FC = () => {
       <Modal
         open={apxModalOpen}
         onClose={() => setApxModalOpen(false)}
-        title="Tạo Phụ lục Hợp đồng mới"
-        subtitle="Không được chồng lấn ngày hiệu lực với phụ lục ACTIVE khác của cùng khách hàng."
+        title="Thêm phụ lục hợp đồng"
+        subtitle="Thời gian hiệu lực không được trùng với phụ lục đang áp dụng của cùng khách hàng."
         footer={
           <>
             <Button variant="secondary" onClick={() => setApxModalOpen(false)}>
               Hủy
             </Button>
             <Button onClick={handleCreateAppendix} disabled={submitting}>
-              {submitting ? 'Đang lưu...' : 'Tạo Phụ lục DRAFT'}
+              {submitting ? 'Đang lưu...' : 'Tạo phụ lục nháp'}
             </Button>
           </>
         }
@@ -753,33 +803,37 @@ const ContractsPage: React.FC = () => {
             options={visibleCustomers.map((c) => ({ value: c.customerId, label: c.name }))}
           />
           <TextInput
-            label="Mã phụ lục"
+            label="Số phụ lục"
             required
             value={apxCode}
             onChange={(e) => setApxCode(e.target.value)}
           />
           <SelectInput
-            label="Mô hình phí"
+            label="Cách tính phí"
             value={apxFeeModel}
             onChange={(e) => setApxFeeModel(e.target.value)}
             options={[
-              { value: 'ADDITIVE', label: 'ADDITIVE (Cộng dồn)' },
-              { value: 'REPLACE', label: 'REPLACE (Thay thế D30)' },
+              { value: 'ADDITIVE', label: 'Cộng dồn các mốc' },
+              { value: 'REPLACE', label: 'Thay thế mốc 30 ngày' },
+            ]}
+          />
+          <SelectInput
+            label="Dịch vụ"
+            value={apxServiceLine}
+            onChange={(e) => setApxServiceLine(e.target.value)}
+            options={[
+              { value: 'RPO', label: 'Tuyển dụng theo dự án' },
+              { value: 'STAFFING', label: 'Cung ứng lao động' },
             ]}
           />
           <TextInput
-            label="Dòng dịch vụ"
-            value={apxServiceLine}
-            onChange={(e) => setApxServiceLine(e.target.value)}
-          />
-          <TextInput
-            label="Phí nhận việc (VNĐ)"
+            label="Phí nhận việc (đ)"
             type="number"
             value={apxStartFee}
             onChange={(e) => setApxStartFee(e.target.value)}
           />
           <TextInput
-            label="Thưởng D30 (VNĐ)"
+            label="Thưởng mốc 30 ngày (đ)"
             type="number"
             value={apxBonusD30}
             onChange={(e) => setApxBonusD30(e.target.value)}
@@ -791,12 +845,17 @@ const ContractsPage: React.FC = () => {
             onChange={(e) => setApxWarranty(e.target.value)}
           />
           <SelectInput
-            label="Chính sách liên kết"
+            label="Chính sách khung liên kết"
             value={apxPolicyId}
             onChange={(e) => setApxPolicyId(e.target.value)}
             options={[
               { value: '', label: 'Không chọn' },
-              ...contractPolicies.map((p) => ({ value: p.policyId, label: `${p.policyId} (${p.customerId})` })),
+              ...contractPolicies.map((p) => ({
+                value: p.policyId,
+                label: `${getCustomer(p.customerId)?.name ?? p.customerId} (${
+                  SERVICE_LINE_LABELS[p.serviceLine] ?? p.serviceLine
+                })`,
+              })),
             ]}
           />
           <TextInput
@@ -818,23 +877,20 @@ const ContractsPage: React.FC = () => {
       <Modal
         open={ruleModalOpen}
         onClose={() => setRuleModalOpen(false)}
-        title="Tạo Quy tắc tính phí (UC-19)"
-        subtitle="Cấm tuyệt đối eligible_metric = K03B (TM-02) và chặn khoảng hiệu lực chồng lấn."
+        title="Thêm quy tắc tính phí"
+        subtitle="Thiết lập đơn giá cho từng mốc làm việc thuộc phụ lục hợp đồng."
         footer={
           <>
             <Button variant="secondary" onClick={() => setRuleModalOpen(false)}>
               Hủy
             </Button>
             <Button onClick={handleCreateFeeRule} disabled={submitting}>
-              {submitting ? 'Đang lưu...' : 'Tạo Quy tắc phí'}
+              {submitting ? 'Đang lưu...' : 'Lưu quy tắc phí'}
             </Button>
           </>
         }
       >
         <form onSubmit={handleCreateFeeRule} className="space-y-3">
-          <Callout tone="warning" title="Quy tắc kiểm soát TM-02 & GIST Non-Overlap">
-            Chỉ số <strong>K03B</strong> (việc làm tự tìm bên ngoài) bị cấm dùng để tính phí khách hàng; khi duyệt <strong>ACTIVE</strong>, hệ thống kiểm tra không chồng lấn khoảng hiệu lực.
-          </Callout>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <SelectInput
               label="Phụ lục hợp đồng"
@@ -842,7 +898,7 @@ const ContractsPage: React.FC = () => {
               onChange={(e) => setRuleAppendixId(e.target.value)}
               options={appendices.map((a) => ({
                 value: a.appendixId,
-                label: `${a.code} (${a.appendixId})`,
+                label: getAppendixDisplay(a.appendixId),
               }))}
             />
             <SelectInput
@@ -850,49 +906,48 @@ const ContractsPage: React.FC = () => {
               value={ruleFeeType}
               onChange={(e) => setRuleFeeType(e.target.value)}
               options={[
-                { value: 'START_FEE', label: 'START_FEE (Phí nhận việc)' },
-                { value: 'BONUS_D30_K03A', label: 'BONUS_D30_K03A (Thưởng D30)' },
-                { value: 'BONUS_D60_K03A', label: 'BONUS_D60_K03A (Thưởng D60)' },
-                { value: 'BONUS_D90_K03A', label: 'BONUS_D90_K03A (Thưởng D90)' },
+                { value: 'START_FEE', label: 'Phí nhận việc' },
+                { value: 'BONUS_D30_K03A', label: 'Thưởng gắn bó 30 ngày' },
+                { value: 'BONUS_D60_K03A', label: 'Thưởng gắn bó 60 ngày' },
+                { value: 'BONUS_D90_K03A', label: 'Thưởng gắn bó 90 ngày' },
               ]}
             />
             <SelectInput
-              label="Mốc kích hoạt"
+              label="Mốc áp dụng"
               value={ruleMilestone}
               onChange={(e) =>
                 setRuleMilestone(e.target.value as 'START' | 'D1' | 'D30' | 'D60' | 'D90')
               }
               options={[
-                { value: 'START', label: 'Mốc START (D1 nhận việc)' },
-                { value: 'D1', label: 'D1' },
-                { value: 'D30', label: 'D30' },
-                { value: 'D60', label: 'D60' },
-                { value: 'D90', label: 'D90' },
+                { value: 'START', label: 'Nhận việc' },
+                { value: 'D1', label: 'Ngày đi làm đầu tiên' },
+                { value: 'D30', label: 'Mốc 30 ngày' },
+                { value: 'D60', label: 'Mốc 60 ngày' },
+                { value: 'D90', label: 'Mốc 90 ngày' },
               ]}
             />
             <SelectInput
-              label="Chỉ số điều kiện (eligible_metric)"
+              label="Điều kiện tính phí"
               value={ruleEligibleMetric}
               onChange={(e) => setRuleEligibleMetric(e.target.value as 'START' | 'K03A' | 'K03B')}
               options={[
-                { value: 'START', label: 'START (Đi làm D1)' },
-                { value: 'K03A', label: 'K03A (Tại khách hàng gốc)' },
-                { value: 'K03B', label: 'K03B (Bị cấm TM-02 — kiểm thử chặn)' },
+                { value: 'START', label: 'Đi làm ngày đầu' },
+                { value: 'K03A', label: 'Làm việc tại khách hàng' },
               ]}
             />
             <TextInput
-              label="Đơn giá phí (VNĐ)"
+              label="Đơn giá (đ)"
               type="number"
               value={ruleFeeValue}
               onChange={(e) => setRuleFeeValue(e.target.value)}
             />
             <SelectInput
-              label="Chế độ cộng dồn (ERD-09)"
+              label="Cách tính cộng dồn"
               value={ruleStacking}
               onChange={(e) => setRuleStacking(e.target.value as 'ADDITIVE' | 'REPLACE')}
               options={[
-                { value: 'ADDITIVE', label: 'ADDITIVE (Cộng dồn)' },
-                { value: 'REPLACE', label: 'REPLACE (Thay thế D30)' },
+                { value: 'ADDITIVE', label: 'Cộng dồn' },
+                { value: 'REPLACE', label: 'Thay thế mốc 30 ngày' },
               ]}
             />
             <TextInput
@@ -908,7 +963,7 @@ const ContractsPage: React.FC = () => {
               onChange={(e) => setRuleEffTo(e.target.value)}
             />
           </div>
-          <div className="w-40">
+          <div className="w-44">
             <TextInput
               label="Bảo hành (ngày)"
               type="number"
