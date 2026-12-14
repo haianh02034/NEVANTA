@@ -1,0 +1,266 @@
+import React from 'react';
+import { Routes, Route, Navigate } from 'react-router-dom';
+import { NevantaStoreProvider } from './store/useNevantaStore';
+import { LoginGate } from './components/auth/LoginGate';
+import {
+  AppShell,
+  PublicLayout,
+  OpsOverviewPage,
+  PagePlaceholder,
+} from './components/layout';
+
+type PageModule = { default?: React.ComponentType };
+
+const pageModules = import.meta.glob<PageModule>('./pages/**/*.tsx', { eager: true });
+
+function resolvePage(
+  relativePath: string,
+  fallback: { title: string; subtitle: string; owner: '@portal-ui' | '@ops-ui' }
+): React.ReactElement {
+  const mod = pageModules[relativePath];
+  const Comp = mod?.default;
+  if (Comp) {
+    return <Comp />;
+  }
+  return (
+    <PagePlaceholder
+      title={fallback.title}
+      subtitle={fallback.subtitle}
+      owner={fallback.owner}
+      expectedFile={`src/${relativePath.replace('./', '')}`}
+    />
+  );
+}
+
+const AppRoutes: React.FC = () => (
+  <Routes>
+    {/* Public VI-EN Recruitment Portal (No Login per A07-2) */}
+    <Route
+      path="/careers"
+      element={
+        <PublicLayout>
+          {resolvePage('./pages/public/CareersPortalPage.tsx', {
+            title: 'Cổng Tuyển dụng Công khai VI–EN (UC-05)',
+            subtitle: 'Danh sách tin tuyển dụng đã xuất bản và biểu mẫu nộp hồ sơ trực tuyến chuẩn I18.',
+            owner: '@portal-ui',
+          })}
+        </PublicLayout>
+      }
+    />
+
+    {/* Internal Operations Workbench (Protected by LoginGate) */}
+    <Route
+      path="/*"
+      element={
+        <LoginGate>
+          <AppShell>
+            <Routes>
+              <Route path="/" element={<Navigate to="/ops" replace />} />
+              <Route path="/ops" element={<OpsOverviewPage />} />
+
+              {/* CRM & Web Publications (@portal-ui) */}
+              <Route
+                path="/crm/customers"
+                element={resolvePage('./pages/crm/CustomersPage.tsx', {
+                  title: 'Khách hàng, Nhà máy & Chiến dịch (UC-01)',
+                  subtitle: 'Quản trị KH-01/KH-02, danh sách đầu mối customer_contacts và đơn tuyển.',
+                  owner: '@portal-ui',
+                })}
+              />
+              <Route
+                path="/crm/jds"
+                element={resolvePage('./pages/crm/JdManagementPage.tsx', {
+                  title: 'Phiên bản JD & Xác nhận trực tiếp ACT-03 (UC-02, UC-03)',
+                  subtitle: 'Quản lý JD v1 → v2, Anh Hữu xác nhận trực tiếp (A01-3) và tách bản công bố.',
+                  owner: '@portal-ui',
+                })}
+              />
+              <Route
+                path="/crm/catalogs"
+                element={resolvePage('./pages/crm/CatalogsPage.tsx', {
+                  title: 'Danh mục nền & Chỉ tiêu KPI SPD (UC-27, UC-36)',
+                  subtitle: 'Danh mục nghề, kỹ năng chuẩn hóa và chỉ tiêu KPI theo kỳ.',
+                  owner: '@portal-ui',
+                })}
+              />
+              <Route
+                path="/web-publications"
+                element={resolvePage('./pages/public/WebPublicationsPage.tsx', {
+                  title: 'Biên tập & Xuất bản Website VI–EN (UC-04)',
+                  subtitle: 'Kiểm soát trường công khai allowed_fields, duyệt Pháp chế và Trưởng dự án.',
+                  owner: '@portal-ui',
+                })}
+              />
+
+              {/* ATS & Onsite D1 (@portal-ui) */}
+              <Route
+                path="/ats/intake"
+                element={resolvePage('./pages/ats/IntakePage.tsx', {
+                  title: 'Tiếp nhận, Trùng & Gộp/Tách hồ sơ (UC-06)',
+                  subtitle: 'Định danh ứng viên, kiểm tra trùng hash CCCD/SĐT và duyệt gộp/tách.',
+                  owner: '@portal-ui',
+                })}
+              />
+              <Route
+                path="/ats/pipeline"
+                element={resolvePage('./pages/ats/PipelinePage.tsx', {
+                  title: 'Pipeline Sàng lọc, Phỏng vấn, Offer & Chuyển JD (UC-07, UC-08)',
+                  subtitle: 'Theo dõi trạng thái ứng tuyển và chuyển đổi phiên bản JD giữ nguyên lịch sử cũ.',
+                  owner: '@portal-ui',
+                })}
+              />
+              <Route
+                path="/ats/d1"
+                element={resolvePage('./pages/ats/D1VerificationPage.tsx', {
+                  title: 'Đề nghị & Xác nhận D1 Maker-Checker (UC-09)',
+                  subtitle: 'Onsite nhập hộ 4 trường on_behalf_of và Điều phối Hub kiểm tra chéo (A01-5).',
+                  owner: '@portal-ui',
+                })}
+              />
+
+              {/* VMS Partners & Disputes (@portal-ui) */}
+              <Route
+                path="/vms/partners"
+                element={resolvePage('./pages/vms/PartnersPage.tsx', {
+                  title: 'Đối tác Nguồn tuyển & Phân bổ chỉ tiêu (UC-10)',
+                  subtitle: 'Quản lý đối tác DT-A/DT-B, điều khoản phí 500.000đ và phân bổ đơn tuyển.',
+                  owner: '@portal-ui',
+                })}
+              />
+              <Route
+                path="/vms/disputes"
+                element={resolvePage('./pages/vms/DisputesPage.tsx', {
+                  title: 'Tranh chấp Nguồn N bên & Tạm dừng ON_HOLD (UC-11, UC-12)',
+                  subtitle: 'Thẩm định tranh chấp SLA 5–7 ngày (ACT-03) và chuyển quyền phí nguồn.',
+                  owner: '@portal-ui',
+                })}
+              />
+
+              {/* Worker Passport & Job Fit (@ops-ui) */}
+              <Route
+                path="/passport"
+                element={resolvePage('./pages/passport/WorkerPassportPage.tsx', {
+                  title: 'Hộ chiếu Lao động & Cách ly Bằng chứng (UC-13)',
+                  subtitle: 'Quản lý kỹ năng, bằng chứng JOB_FIT_ELIGIBLE và cô lập dữ liệu SUPPORT_ONLY.',
+                  owner: '@ops-ui',
+                })}
+              />
+              <Route
+                path="/job-fit"
+                element={resolvePage('./pages/passport/JobFitRubricPage.tsx', {
+                  title: 'Rubric 4 yếu tố 100đ, Job Fit Whitelist & Chất lượng (UC-14, UC-15, UC-28, UC-35)',
+                  subtitle: 'Tách bạch 3 nhóm dữ liệu độc lập theo HC-04 và giải thích chi tiết từng tiêu chí.',
+                  owner: '@ops-ui',
+                })}
+              />
+
+              {/* Employment Dx, K03A/K03B & Support (@ops-ui) */}
+              <Route
+                path="/employment/dx"
+                element={resolvePage('./pages/employment/CohortsDxPage.tsx', {
+                  title: 'Nhóm D1, Lịch mốc Dx & Chuyển nhà máy (UC-16)',
+                  subtitle: 'Tính tự động Dx = D1 + (x − 1) và bảo toàn K03A khi chuyển site cùng khách (A05-3).',
+                  owner: '@ops-ui',
+                })}
+              />
+              <Route
+                path="/employment/k03"
+                element={resolvePage('./pages/employment/K03ReconciliationPage.tsx', {
+                  title: 'Đối soát hai phía K03A / K03B (UC-17)',
+                  subtitle: 'Tự động khớp hai phía (A05-4) và đẩy sai lệch / tự khai I17 vào hàng chờ ngoại lệ.',
+                  owner: '@ops-ui',
+                })}
+              />
+              <Route
+                path="/employment/support"
+                element={resolvePage('./pages/employment/SupportCasesPage.tsx', {
+                  title: 'Vụ việc Hỗ trợ & Duyệt chi Dịch vụ (UC-18, UC-30)',
+                  subtitle: 'Cô lập bằng chứng SUPPORT_ONLY và Anh Hữu tự duyệt chi kèm phiếu báo cáo (A08-1).',
+                  owner: '@ops-ui',
+                })}
+              />
+
+              {/* Commercial & Period Lock (@ops-ui) */}
+              <Route
+                path="/commercial/contracts"
+                element={resolvePage('./pages/commercial/ContractsPage.tsx', {
+                  title: 'Phụ lục Hợp đồng & Quy tắc Phí (UC-19)',
+                  subtitle: 'Cấu hình Start 2.0M, Bonus D30 1.0M, bảo hành 15 ngày không chồng hiệu lực.',
+                  owner: '@ops-ui',
+                })}
+              />
+              <Route
+                path="/commercial/charges"
+                element={resolvePage('./pages/commercial/ChargesPage.tsx', {
+                  title: 'Đề nghị Phí, Hóa đơn & Chống trùng entitlement_key (UC-20)',
+                  subtitle: 'Tách biệt RECEIVABLE_CUSTOMER (INVOICED) vs PAYABLE_PARTNER (PAYMENT_ORDERED).',
+                  owner: '@ops-ui',
+                })}
+              />
+              <Route
+                path="/commercial/costs"
+                element={resolvePage('./pages/commercial/CostsPage.tsx', {
+                  title: 'Ghi nhận & Phân bổ Chi phí (UC-21)',
+                  subtitle: 'Theo dõi chi phí vận hành, hỗ trợ NLĐ và phân bổ theo Hub/Khách hàng.',
+                  owner: '@ops-ui',
+                })}
+              />
+              <Route
+                path="/commercial/period-lock"
+                element={resolvePage('./pages/commercial/PeriodLockPage.tsx', {
+                  title: 'Khóa kỳ Độc lập & Kiểm tra Độc lập Read-only (UC-22, UC-29)',
+                  subtitle: 'Tách QUARTERLY_KPI và CUSTOMER_BILLING (A04-5), bản LOCKED bất biến & parent_snapshot_id.',
+                  owner: '@ops-ui',
+                })}
+              />
+
+              {/* Governance, Security & Integrations (@ops-ui) */}
+              <Route
+                path="/admin/rbac"
+                element={resolvePage('./pages/admin/RbacExportPage.tsx', {
+                  title: 'Phân quyền 5 chiều RBAC & Xuất dữ liệu có duyệt (UC-23, UC-37, UC-38)',
+                  subtitle: 'Ma trận SEC-01, Scope Grants theo Hub và phê duyệt xuất PII bởi ACT-12.',
+                  owner: '@ops-ui',
+                })}
+              />
+              <Route
+                path="/admin/pii"
+                element={resolvePage('./pages/admin/PiiRequestsPage.tsx', {
+                  title: 'PII Vault, Consents & Yêu cầu Dữ liệu cá nhân I18 (UC-24)',
+                  subtitle: 'Che PII, quản lý chấp thuận và theo dõi SLA yêu cầu xem/sửa/xóa.',
+                  owner: '@ops-ui',
+                })}
+              />
+              <Route
+                path="/admin/integrations"
+                element={resolvePage('./pages/admin/IntegrationsPage.tsx', {
+                  title: 'Đồng bộ Google Workspace & Hàng chờ Ngoại lệ (UC-25, UC-26, UC-31)',
+                  subtitle: 'Giám sát INT-01..05, tệp mất quyền Workspace và hàng chờ ngoại lệ.',
+                  owner: '@ops-ui',
+                })}
+              />
+              <Route
+                path="/admin/audit"
+                element={resolvePage('./pages/admin/AuditLogPage.tsx', {
+                  title: 'Nhật ký Kiểm toán Chuỗi băm Bất biến (UC-23, UC-29)',
+                  subtitle: 'Tra cứu audit_logs có che PII và kiểm chứng toàn vẹn prev_hash / record_hash.',
+                  owner: '@ops-ui',
+                })}
+              />
+
+              <Route path="*" element={<Navigate to="/ops" replace />} />
+            </Routes>
+          </AppShell>
+        </LoginGate>
+      }
+    />
+  </Routes>
+);
+
+export const App: React.FC = () => (
+  <NevantaStoreProvider>
+    <AppRoutes />
+  </NevantaStoreProvider>
+);
+
+export default App;

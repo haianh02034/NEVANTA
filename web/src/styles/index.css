@@ -1,0 +1,117 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Brand & Primary Interactive */
+  --color-primary-700: #1646B8;
+  --color-primary-600: #1D5CE5;
+  --color-primary-500: #2563EB;
+  --color-primary-300: #7DA8F8;
+  --color-primary-100: #D6E4FF;
+  --color-primary-50:  #EEF4FF;
+
+  /* Navigation Sidebar (Dark Navy) */
+  --color-sidebar-bg:         #0F1D3D;
+  --color-sidebar-surface:    #17284E;
+  --color-sidebar-active-tab: #233763;
+  --color-sidebar-border:     #1E3159;
+  --color-sidebar-text:       #CBD5E1;
+  --color-sidebar-muted:      #7C8FB0;
+
+  /* Light Surfaces & Borders */
+  --color-canvas:        #F4F7FB;
+  --color-surface:       #FFFFFF;
+  --color-surface-muted: #F8FAFC;
+  --color-surface-ro:    #F1F5F9;
+  --color-thead-bg:      #F1F5FA;
+  --color-border:        #E2E8F0;
+  --color-border-strong: #CBD5E1;
+
+  /* Text Hierarchy (High-contrast Vietnamese Enterprise) */
+  --color-text-primary:   #0F172A;
+  --color-text-secondary: #475569;
+  --color-text-muted:     #64748B;
+  --color-text-disabled:  #94A3B8;
+
+  /* Semantic Status */
+  --color-success-text:   #15803D;
+  --color-success-bg:     #E8F7EE;
+  --color-success-border: #BBF7D0;
+
+  --color-info-text:      #1D4ED8;
+  --color-info-bg:        #EBF3FF;
+  --color-info-border:    #BFDBFE;
+
+  --color-warning-text:   #A16207;
+  --color-warning-bg:     #FEF6E4;
+  --color-warning-border: #F4D58D;
+
+  --color-danger-text:    #C92A3E;
+  --color-danger-bg:      #FEECEE;
+  --color-danger-border:  #FECDD3;
+
+  --color-neutral-text:   #475569;
+  --color-neutral-bg:     #F1F5F9;
+  --color-neutral-border: #E2E8F0;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: 'Be Vietnam Pro', 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: var(--color-canvas);
+    color: var(--color-text-primary);
+    font-size: 14px;
+    line-height: 20px;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  a,
+  select,
+  [role='button'] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Subtle enterprise scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}
