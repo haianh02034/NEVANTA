@@ -1,5 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { ArrowRightLeft, Sparkles, CheckCircle2, XCircle, ShieldAlert } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  Sparkles,
+  CheckCircle2,
+  XCircle,
+  ShieldAlert,
+  CalendarClock,
+} from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import { PageHeader } from '../../components/layout';
 import { resolveUserName } from '../../utils/displayNames';
@@ -10,6 +17,7 @@ import {
   CardBody,
   FilterBar,
   SelectInput,
+  TextInput,
   DataTable,
   L3StatusPill,
   StatusPill,
@@ -38,7 +46,8 @@ const NEXT_TRANSITIONS: Partial<Record<ApplicationStatus, ApplicationStatus[]>> 
   RECEIVED: ['SCREENING', 'REJECTED'],
   SCREENING: ['INTERVIEWING', 'REJECTED'],
   INTERVIEWING: ['OFFERED', 'NO_SHOW', 'REJECTED'],
-  OFFERED: ['OFFER_ACCEPTED', 'OFFER_EXPIRED', 'WITHDRAWN'],
+  NO_SHOW: ['INTERVIEWING', 'REJECTED'],
+  OFFERED: ['OFFER_ACCEPTED', 'OFFER_EXPIRED', 'WITHDRAWN', 'REJECTED'],
   OFFER_ACCEPTED: ['WITHDRAWN'],
 };
 
@@ -46,11 +55,11 @@ const STATUS_LABEL_VI: Record<ApplicationStatus, string> = {
   PENDING_VERIFICATION: 'Chờ xác minh',
   RECEIVED: 'Đã tiếp nhận',
   SCREENING: 'Đang sàng lọc',
-  INTERVIEWING: 'Đang phỏng vấn',
-  OFFERED: 'Đã gửi thư mời',
+  INTERVIEWING: 'Hẹn phỏng vấn',
+  OFFERED: 'Gửi thư mời (Offer)',
   OFFER_ACCEPTED: 'Đồng ý nhận việc',
   D1_CONFIRMED: 'Đã xác nhận đi làm',
-  NO_SHOW: 'Vắng mặt',
+  NO_SHOW: 'Vắng mặt (NO_SHOW)',
   REJECTED: 'Không đạt',
   WITHDRAWN: 'Ứng viên rút hồ sơ',
   OFFER_EXPIRED: 'Hết hạn thư mời',
@@ -73,6 +82,7 @@ export const PipelinePage: React.FC = () => {
   const {
     currentRole,
     applications,
+    interviewAppointments,
     persons,
     requisitions,
     jdVersions,
@@ -85,7 +95,18 @@ export const PipelinePage: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [selectedAppId, setSelectedAppId] = useState<string>(applications[0]?.applicationId ?? '');
+  const [selectedAppId, setSelectedAppId] = useState<string>('');
+  const [busy, setBusy] = useState(false);
+
+  // Transition modal for Interview / Offer / Note
+  const [transitionTarget, setTransitionTarget] = useState<ApplicationStatus | null>(null);
+  const [transitionNote, setTransitionNote] = useState('');
+  const [interviewLocation, setInterviewLocation] = useState('Nhà máy / Hub');
+  const [interviewAt, setInterviewAt] = useState('2027-04-05T09:00');
+  const [rescheduledFromId, setRescheduledFromId] = useState('');
+  const [offerSalary, setOfferSalary] = useState('11500000');
+
+  // JD Migration Modal (UC-08)
   const [migrateOpen, setMigrateOpen] = useState(false);
   const [targetJdId, setTargetJdId] = useState('');
   const [migrateReason, setMigrateReason] = useState(
@@ -126,31 +147,106 @@ export const PipelinePage: React.FC = () => {
     [jdVersions]
   );
 
+  const selectedAppAppointments = useMemo(() => {
+    if (!selectedApp) return [];
+    return interviewAppointments
+      .filter((apt) => apt.applicationId === selectedApp.applicationId)
+      .sort((a, b) => {
+        if (b.appointmentNo !== a.appointmentNo) return b.appointmentNo - a.appointmentNo;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+  }, [interviewAppointments, selectedApp]);
+
   const isTerminal = selectedApp ? TERMINAL_STATUSES.includes(selectedApp.applicationStatus) : false;
   const allowedNext = selectedApp ? NEXT_TRANSITIONS[selectedApp.applicationStatus] ?? [] : [];
 
-  const handleTransition = (toStatus: ApplicationStatus) => {
+  const openTransitionModal = (toStatus: ApplicationStatus) => {
     if (!selectedApp) return;
-    const res = advanceApplicationStatus(selectedApp.applicationId, toStatus);
-    setToast({ ok: res.ok, text: res.message });
+    if (toStatus === 'INTERVIEWING' || toStatus === 'OFFERED') {
+      setTransitionTarget(toStatus);
+      setTransitionNote(
+        selectedApp.applicationStatus === 'NO_SHOW' && toStatus === 'INTERVIEWING'
+          ? 'Đặt lại lịch phỏng vấn sau khi ứng viên vắng mặt (NO_SHOW).'
+          : ''
+      );
+      if (selectedApp.applicationStatus === 'NO_SHOW' && toStatus === 'INTERVIEWING') {
+        const priorNoShow = selectedAppAppointments.find(
+          (apt) => apt.attendanceStatus === 'NO_SHOW'
+        );
+        const latestApt = priorNoShow ?? selectedAppAppointments[0];
+        setRescheduledFromId(latestApt?.appointmentId ?? '');
+      } else {
+        setRescheduledFromId('');
+      }
+      return;
+    }
+    void executeTransition(toStatus);
   };
 
-  const handleMigrateJd = (e: React.FormEvent) => {
+  const executeTransition = async (
+    toStatus: ApplicationStatus,
+    note = '',
+    payload: Record<string, unknown> = {}
+  ) => {
+    if (!selectedApp) return;
+    setBusy(true);
+    try {
+      const res = await advanceApplicationStatus(selectedApp.applicationId, toStatus, note, payload);
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok) setTransitionTarget(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmTransitionModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!transitionTarget) return;
+    if (transitionTarget === 'INTERVIEWING') {
+      await executeTransition('INTERVIEWING', transitionNote, {
+        location: interviewLocation,
+        scheduled_at: new Date(interviewAt).toISOString(),
+        interview_date: interviewAt.slice(0, 10),
+        ...(rescheduledFromId.trim() ? { rescheduled_from_id: rescheduledFromId.trim() } : {}),
+      });
+    } else if (transitionTarget === 'OFFERED') {
+      await executeTransition('OFFERED', transitionNote, {
+        offer_salary: Number(offerSalary) || 10000000,
+      });
+    }
+  };
+
+  const handleMigrateJd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedApp || !targetJdId) return;
-    const res = migrateApplicationJd(selectedApp.applicationId, targetJdId, migrateReason);
-    if (res.ok) {
-      // Trigger Job Fit whitelist re-evaluation per UC-08
-      runJobFitWhitelist(selectedApp.applicationId);
-      setMigrateOpen(false);
+    setBusy(true);
+    try {
+      const res = await migrateApplicationJd(selectedApp.applicationId, targetJdId, migrateReason);
+      if (res.ok) {
+        await runJobFitWhitelist(selectedApp.applicationId);
+        setMigrateOpen(false);
+      }
+      setToast({ ok: res.ok, text: res.message });
+    } finally {
+      setBusy(false);
     }
-    setToast({ ok: res.ok, text: res.message });
+  };
+
+  const handleRunJobFit = async () => {
+    if (!selectedApp) return;
+    setBusy(true);
+    try {
+      const res = await runJobFitWhitelist(selectedApp.applicationId);
+      setToast({ ok: res.ok, text: res.message });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const historySteps: StepItem[] = useMemo(() => {
     if (!selectedApp) return [];
     return selectedApp.history.map((h, i) => ({
-      id: h.historyId,
+      id: h.historyId || `step-${i}`,
       title: `${STATUS_LABEL_VI[h.fromStatus as ApplicationStatus] ?? (String(h.fromStatus) === 'NEW' ? 'Mới tiếp nhận' : h.fromStatus)} → ${
         STATUS_LABEL_VI[h.toStatus as ApplicationStatus] ?? (String(h.toStatus) === 'NEW' ? 'Mới tiếp nhận' : h.toStatus)
       }`,
@@ -163,8 +259,8 @@ export const PipelinePage: React.FC = () => {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Theo dõi Quy trình Tuyển dụng"
-        subtitle="Cập nhật từng bước sàng lọc, phỏng vấn, mời nhận việc và chuyển đổi vị trí cho ứng viên."
+        title="Theo dõi Quy trình Tuyển dụng (UC-07 / UC-08)"
+        subtitle="Cập nhật sàng lọc, hẹn phỏng vấn / đặt lại lịch sau vắng mặt, gửi Offer và chuyển đổi phiên bản JD bảo toàn lịch sử."
         badge={{ label: `${visibleApps.length} hồ sơ đang theo dõi`, tone: 'info' }}
       />
 
@@ -183,11 +279,13 @@ export const PipelinePage: React.FC = () => {
             { value: 'RECEIVED', label: 'Đã tiếp nhận' },
             { value: 'SCREENING', label: 'Đang sàng lọc' },
             { value: 'INTERVIEWING', label: 'Đang phỏng vấn' },
+            { value: 'NO_SHOW', label: 'Vắng mặt (NO_SHOW)' },
             { value: 'OFFERED', label: 'Đã gửi thư mời' },
             { value: 'OFFER_ACCEPTED', label: 'Đồng ý nhận việc' },
             { value: 'D1_CONFIRMED', label: 'Đã xác nhận đi làm' },
-            { value: 'NO_SHOW', label: 'Vắng mặt' },
             { value: 'REJECTED', label: 'Không đạt' },
+            { value: 'WITHDRAWN', label: 'Rút hồ sơ' },
+            { value: 'OFFER_EXPIRED', label: 'Hết hạn thư mời' },
           ]}
         />
       </FilterBar>
@@ -228,7 +326,9 @@ export const PipelinePage: React.FC = () => {
                 render: (a) => (
                   <div>
                     <p className="font-medium text-[#0F172A]">
-                      {reqMap[a.requisitionId]?.title ?? reqMap[a.requisitionId]?.code ?? a.requisitionId}
+                      {reqMap[a.requisitionId]?.title ??
+                        reqMap[a.requisitionId]?.code ??
+                        a.requisitionId}
                     </p>
                     <p className="text-xs font-mono text-[#64748B]">{a.jdVersionId}</p>
                   </div>
@@ -240,7 +340,9 @@ export const PipelinePage: React.FC = () => {
                 align: 'right',
                 render: (a) =>
                   a.jobFitScore !== undefined ? (
-                    <span className="font-bold text-[#1D5CE5] tabular-nums">{a.jobFitScore}/100</span>
+                    <span className="font-bold text-[#1D5CE5] tabular-nums">
+                      {a.jobFitScore}/100
+                    </span>
                   ) : (
                     <span className="text-xs text-[#94A3B8]">Chưa chấm</span>
                   ),
@@ -270,7 +372,15 @@ export const PipelinePage: React.FC = () => {
                   sublabel={`Nguồn ứng viên: ${SOURCE_CHANNEL_LABELS[selectedApp.sourceChannel] ?? selectedApp.sourceChannel}${selectedApp.partnerId ? ` (${selectedApp.partnerId})` : ''}`}
                 />
 
-                {isTerminal && (
+                {selectedApp.applicationStatus === 'NO_SHOW' && (
+                  <Callout tone="warning" title="Ứng viên vắng mặt phỏng vấn (NO_SHOW)">
+                    Ứng viên vắng mặt và bị chặn chuyển thẳng sang D1. Có thể chọn{' '}
+                    <strong>Hẹn phỏng vấn</strong> bên dưới để đặt lịch hẹn mới (
+                    <code>rescheduled_from_id</code>).
+                  </Callout>
+                )}
+
+                {isTerminal && selectedApp.applicationStatus !== 'NO_SHOW' && (
                   <Callout tone="danger" title="Hồ sơ đã đóng — Không thể xác nhận đi làm">
                     <div className="flex items-start gap-1.5 text-xs">
                       <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
@@ -297,21 +407,32 @@ export const PipelinePage: React.FC = () => {
                         <Button
                           key={st}
                           size="sm"
+                          disabled={busy}
                           variant={
-                            st === 'REJECTED' || st === 'NO_SHOW' || st === 'WITHDRAWN'
+                            st === 'REJECTED' ||
+                            st === 'NO_SHOW' ||
+                            st === 'WITHDRAWN' ||
+                            st === 'OFFER_EXPIRED'
                               ? 'danger'
                               : 'primary'
                           }
                           icon={
-                            st === 'REJECTED' || st === 'NO_SHOW' ? (
+                            st === 'REJECTED' ||
+                            st === 'NO_SHOW' ||
+                            st === 'WITHDRAWN' ||
+                            st === 'OFFER_EXPIRED' ? (
                               <XCircle className="w-3.5 h-3.5" />
+                            ) : st === 'INTERVIEWING' ? (
+                              <CalendarClock className="w-3.5 h-3.5" />
                             ) : (
                               <CheckCircle2 className="w-3.5 h-3.5" />
                             )
                           }
-                          onClick={() => handleTransition(st)}
+                          onClick={() => openTransitionModal(st)}
                         >
-                          {STATUS_LABEL_VI[st] ?? st}
+                          {selectedApp.applicationStatus === 'NO_SHOW' && st === 'INTERVIEWING'
+                            ? 'Hẹn lại phỏng vấn'
+                            : STATUS_LABEL_VI[st] ?? st}
                         </Button>
                       ))}
                     </div>
@@ -333,23 +454,23 @@ export const PipelinePage: React.FC = () => {
                       <Button
                         size="sm"
                         variant="secondary"
-                        disabled={isTerminal || selectedApp.applicationStatus === 'D1_CONFIRMED'}
+                        disabled={
+                          busy || isTerminal || selectedApp.applicationStatus === 'D1_CONFIRMED'
+                        }
                         icon={<ArrowRightLeft className="w-3.5 h-3.5" />}
                         onClick={() => {
                           setTargetJdId(confirmedJds[0]?.jdVersionId ?? '');
                           setMigrateOpen(true);
                         }}
                       >
-                        Chuyển sang JD khác
+                        Chuyển sang JD khác (UC-08)
                       </Button>
                       <Button
                         size="sm"
                         variant="secondary"
+                        disabled={busy}
                         icon={<Sparkles className="w-3.5 h-3.5" />}
-                        onClick={() => {
-                          const res = runJobFitWhitelist(selectedApp.applicationId);
-                          setToast({ ok: res.ok, text: res.message });
-                        }}
+                        onClick={() => void handleRunJobFit()}
                       >
                         Chấm điểm phù hợp
                       </Button>
@@ -361,7 +482,7 @@ export const PipelinePage: React.FC = () => {
                 <div className="pt-3 border-t border-[#E4EAF2]">
                   <div className="flex items-center justify-between mb-3">
                     <p className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
-                      Lịch sử xử lý hồ sơ
+                      Lịch sử xử lý hồ sơ (bảo toàn JD cũ)
                     </p>
                     <StatusPill label={`${selectedApp.history.length} bước`} tone="neutral" />
                   </div>
@@ -379,24 +500,107 @@ export const PipelinePage: React.FC = () => {
         </div>
       </div>
 
+      {/* Modal: Interview / Offer Transition */}
+      <Modal
+        open={Boolean(transitionTarget)}
+        onClose={() => setTransitionTarget(null)}
+        title={
+          transitionTarget === 'INTERVIEWING'
+            ? 'Đặt lịch phỏng vấn ứng viên'
+            : 'Phát hành thư mời nhận việc (Offer)'
+        }
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => setTransitionTarget(null)}
+            >
+              Hủy
+            </Button>
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={(e) => void handleConfirmTransitionModal(e)}
+            >
+              {busy ? 'Đang lưu...' : 'Xác nhận chuyển bước'}
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={(e) => void handleConfirmTransitionModal(e)} className="space-y-3">
+          {transitionTarget === 'INTERVIEWING' && (
+            <>
+              <TextInput
+                label="Thời gian phỏng vấn"
+                type="datetime-local"
+                required
+                value={interviewAt}
+                onChange={(e) => setInterviewAt(e.target.value)}
+              />
+              <TextInput
+                label="Địa điểm phỏng vấn"
+                required
+                value={interviewLocation}
+                onChange={(e) => setInterviewLocation(e.target.value)}
+              />
+              {selectedAppAppointments.length > 0 ? (
+                <SelectInput
+                  label="Lịch hẹn trước (rescheduled_from_id)"
+                  value={rescheduledFromId}
+                  onChange={(e) => setRescheduledFromId(e.target.value)}
+                  className="font-mono text-xs"
+                  options={[
+                    { value: '', label: 'Không liên kết lịch hẹn trước (để trống)' },
+                    ...selectedAppAppointments.map((apt) => ({
+                      value: apt.appointmentId,
+                      label: `${apt.appointmentId} · Lần ${apt.appointmentNo} (${apt.attendanceStatus}) · ${formatDateVn(apt.scheduledAt)}`,
+                    })),
+                  ]}
+                />
+              ) : selectedApp?.applicationStatus === 'NO_SHOW' ? (
+                <p className="text-xs text-[#64748B] rounded-lg bg-[#F8FAFC] border border-[#E4EAF2] px-3 py-2">
+                  Chưa có bản ghi lịch hẹn phỏng vấn trước đó trong hệ thống — lịch hẹn mới sẽ
+                  không gắn <code className="font-mono">rescheduled_from_id</code>.
+                </p>
+              ) : null}
+            </>
+          )}
+          {transitionTarget === 'OFFERED' && (
+            <TextInput
+              label="Mức lương đề xuất (VNĐ/tháng)"
+              type="number"
+              required
+              value={offerSalary}
+              onChange={(e) => setOfferSalary(e.target.value)}
+            />
+          )}
+          <TextareaInput
+            label="Ghi chú chuyển trạng thái"
+            value={transitionNote}
+            onChange={(e) => setTransitionNote(e.target.value)}
+          />
+        </form>
+      </Modal>
+
       {/* Modal: JD Migration */}
       <Modal
         open={migrateOpen}
         onClose={() => setMigrateOpen(false)}
         title={`Chuyển đổi vị trí (JD) — ${selectedPerson?.fullName ?? selectedApp?.applicationId}`}
-        subtitle="Lịch sử ở vị trí cũ được giữ nguyên và hệ thống sẽ tự động chấm lại độ phù hợp."
+        subtitle="Lịch sử ở phiên bản JD cũ được giữ nguyên và hệ thống sẽ tự động chấm lại độ phù hợp (UC-08)."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setMigrateOpen(false)}>
+            <Button variant="secondary" disabled={busy} onClick={() => setMigrateOpen(false)}>
               Hủy
             </Button>
-            <Button variant="primary" onClick={handleMigrateJd}>
-              Xác nhận chuyển JD
+            <Button variant="primary" disabled={busy} onClick={(e) => void handleMigrateJd(e)}>
+              {busy ? 'Đang chuyển...' : 'Xác nhận chuyển JD'}
             </Button>
           </>
         }
       >
-        <form onSubmit={handleMigrateJd} className="space-y-3.5">
+        <form onSubmit={(e) => void handleMigrateJd(e)} className="space-y-3.5">
           <SelectInput
             label="Chọn phiên bản JD đã xác nhận"
             required
@@ -404,7 +608,7 @@ export const PipelinePage: React.FC = () => {
             onChange={(e) => setTargetJdId(e.target.value)}
             options={confirmedJds.map((j) => ({
               value: j.jdVersionId,
-              label: `${j.titleVi} — v${j.versionNumber} (${j.salaryRange})`,
+              label: `${j.jdVersionId} — ${j.titleVi} v${j.versionNumber} (${j.salaryRange})`,
             }))}
           />
           <TextareaInput

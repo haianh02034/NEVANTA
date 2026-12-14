@@ -1,5 +1,14 @@
 import React, { useState, useMemo } from 'react';
-import { UserCheck, AlertTriangle, Users, FileCheck2, GitMerge, XCircle } from 'lucide-react';
+import {
+  UserCheck,
+  AlertTriangle,
+  Users,
+  FileCheck2,
+  GitMerge,
+  XCircle,
+  RotateCcw,
+  ShieldPlus,
+} from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import { PageHeader } from '../../components/layout';
 import {
@@ -14,6 +23,10 @@ import {
   Callout,
   Button,
   LockedButton,
+  Modal,
+  TextInput,
+  SelectInput,
+  TextareaInput,
   ReadOnlyField,
   ToastBanner,
   type ToastMessage,
@@ -25,23 +38,53 @@ const SOURCE_CHANNEL_LABELS: Record<string, string> = {
   PARTNER_VMS: 'Đối tác cung ứng',
 };
 
+const formatDateVn = (iso?: string): string => {
+  if (!iso) return '—';
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+};
+
 export const IntakePage: React.FC = () => {
   const {
     currentRole,
     persons,
     submissions,
     duplicates,
+    mergeHistory,
     applications,
     hubs,
     isHubVisible,
+    verifyPersonAndApplication,
     resolveDuplicate,
+    revertMerge,
     advanceApplicationStatus,
   } = useNevantaStore();
 
-  const [activeTab, setActiveTab] = useState<'intake' | 'duplicates'>('intake');
-  const [selectedPersonId, setSelectedPersonId] = useState<string>(persons[0]?.personId ?? '');
-  const [selectedDupId, setSelectedDupId] = useState<string>(duplicates[0]?.candidateId ?? '');
+  const [activeTab, setActiveTab] = useState<'submissions' | 'intake' | 'duplicates' | 'merges'>(
+    'submissions'
+  );
+  const [selectedSubId, setSelectedSubId] = useState<string>('');
+  const [selectedPersonId, setSelectedPersonId] = useState<string>('');
+  const [selectedDupId, setSelectedDupId] = useState<string>('');
+  const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  // Verify Submission Modal (UC-06: UUID/TEXT person_id + person_pii)
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const [vPersonId, setVPersonId] = useState('');
+  const [vFullName, setVFullName] = useState('');
+  const [vPhone, setVPhone] = useState('');
+  const [vNationalId, setVNationalId] = useState('');
+  const [vDob, setVDob] = useState('1999-05-15');
+  const [vGender, setVGender] = useState<'Nam' | 'Nữ' | 'Khác'>('Nam');
+  const [vHubId, setVHubId] = useState('');
+
+  // Duplicate resolve reason
+  const [dupReason, setDupReason] = useState('Xác nhận trùng SĐT/CCCD theo quy tắc DL-01.');
+
+  // Revert merge modal
+  const [revertMergeId, setRevertMergeId] = useState<string | null>(null);
+  const [revertReason, setRevertReason] = useState('Hai ứng viên trùng SĐT gia đình nhưng khác CCCD.');
 
   const hubMap = useMemo(() => Object.fromEntries(hubs.map((h) => [h.hubId, h.name])), [hubs]);
   const personMap = useMemo(() => Object.fromEntries(persons.map((p) => [p.personId, p])), [persons]);
@@ -55,6 +98,9 @@ export const IntakePage: React.FC = () => {
     () => duplicates.filter((d) => d.status === 'OPEN'),
     [duplicates]
   );
+
+  const selectedSub =
+    submissions.find((s) => s.submissionId === selectedSubId) ?? submissions[0] ?? null;
 
   const selectedPerson =
     visiblePersons.find((p) => p.personId === selectedPersonId) ?? visiblePersons[0] ?? null;
@@ -70,14 +116,77 @@ export const IntakePage: React.FC = () => {
     : undefined;
 
   const canResolveDup = currentRole.roleId === 'ACT-12' || currentRole.roleId === 'ACT-03';
+  const canVerifySub = ['ACT-04', 'ACT-05', 'ACT-02', 'ACT-03', 'ACT-12'].includes(
+    currentRole.roleId
+  );
 
-  const handleResolveDup = (decision: 'MERGED' | 'DISMISSED') => {
-    if (!selectedDup) return;
-    const res = resolveDuplicate(selectedDup.candidateId, decision);
-    setToast({ ok: res.ok, text: res.message });
+  const openVerifyModal = (sub: (typeof submissions)[number]) => {
+    setSelectedSubId(sub.submissionId);
+    setVPersonId(sub.personId ?? '');
+    setVFullName(sub.fullName);
+    setVPhone('');
+    setVNationalId('');
+    setVDob('1999-05-15');
+    setVGender('Nam');
+    setVHubId(hubs[0]?.hubId ?? 'HUB-DHP');
+    setVerifyOpen(true);
   };
 
-  const handleVerifyPersonApp = (personId: string) => {
+  const handleVerifySubmission = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSub) return;
+    setBusy(true);
+    try {
+      const res = await verifyPersonAndApplication({
+        submissionId: selectedSub.submissionId,
+        personId: vPersonId || undefined,
+        fullName: vFullName.trim() || undefined,
+        phone: vPhone.trim() || undefined,
+        nationalId: vNationalId.trim() || undefined,
+        dateOfBirth: vDob || undefined,
+        gender: vGender,
+        hubId: vHubId || undefined,
+      });
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok) {
+        if (res.data?.personId) setSelectedPersonId(res.data.personId);
+        setVerifyOpen(false);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResolveDup = async (decision: 'MERGED' | 'DISMISSED') => {
+    if (!selectedDup) return;
+    setBusy(true);
+    try {
+      const res = await resolveDuplicate(selectedDup.candidateId, decision, dupReason.trim());
+      setToast({
+        ok: res.ok,
+        text: res.data?.disputeId
+          ? `${res.message} · Tự động mở tranh chấp nguồn ${res.data.disputeId}`
+          : res.message,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevertMerge = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!revertMergeId || !revertReason.trim()) return;
+    setBusy(true);
+    try {
+      const res = await revertMerge(revertMergeId, revertReason.trim());
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok) setRevertMergeId(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyPersonApp = async (personId: string) => {
     const pendingApp = applications.find(
       (a) => a.personId === personId && a.applicationStatus === 'PENDING_VERIFICATION'
     );
@@ -85,21 +194,29 @@ export const IntakePage: React.FC = () => {
       setToast({ ok: false, text: 'Ứng viên này không có hồ sơ đang chờ xác minh.' });
       return;
     }
-    const res = advanceApplicationStatus(
-      pendingApp.applicationId,
-      'RECEIVED',
-      'Đã xác minh CCCD/SĐT và chuyển hồ sơ vào danh sách tiếp nhận.'
-    );
-    setToast({ ok: res.ok, text: res.message });
+    setBusy(true);
+    try {
+      const res = await advanceApplicationStatus(
+        pendingApp.applicationId,
+        'RECEIVED',
+        'Đã xác minh CCCD/SĐT và chuyển hồ sơ vào danh sách tiếp nhận.'
+      );
+      setToast({ ok: res.ok, text: res.message });
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Tiếp nhận Hồ sơ Ứng viên"
-        subtitle="Xác minh thông tin ứng viên mới từ các kênh tuyển dụng và xử lý các hồ sơ nghi trùng."
+        title="Tiếp nhận Hồ sơ Ứng viên (UC-06)"
+        subtitle="Xác minh lượt nộp Website (cấp mã person_id độc lập, mã hóa PII Vault) và xử lý gộp/hoàn tác hồ sơ trùng."
         badge={{
-          label: openDuplicates.length > 0 ? `${openDuplicates.length} hồ sơ nghi trùng` : 'Không có hồ sơ nghi trùng',
+          label:
+            openDuplicates.length > 0
+              ? `${openDuplicates.length} hồ sơ nghi trùng`
+              : 'Không có hồ sơ nghi trùng',
           tone: openDuplicates.length > 0 ? 'warning' : 'success',
         }}
       />
@@ -108,7 +225,13 @@ export const IntakePage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           variant="hero"
-          label="Chờ xác minh thông tin"
+          label="Lượt nộp từ Website"
+          value={submissions.length}
+          unit={`${submissions.filter((s) => s.status === 'RECEIVED').length} chờ liên kết`}
+          icon={<FileCheck2 className="w-4 h-4" />}
+        />
+        <KpiCard
+          label="Chờ xác minh hồ sơ"
           value={
             applications.filter(
               (a) => isHubVisible(a.hubId) && a.applicationStatus === 'PENDING_VERIFICATION'
@@ -130,20 +253,14 @@ export const IntakePage: React.FC = () => {
           unit={`/ ${visiblePersons.length}`}
           icon={<Users className="w-4 h-4" />}
         />
-        <KpiCard
-          label="Đơn nộp từ Website"
-          value={submissions.length}
-          unit="lượt nộp"
-          icon={<FileCheck2 className="w-4 h-4" />}
-        />
       </div>
 
       {/* Amber Alert Banner when duplicate_candidates detected */}
       {openDuplicates.length > 0 && (
         <Callout tone="warning" title="Phát hiện hồ sơ nghi trùng">
           Có <strong>{openDuplicates.length}</strong> cặp ứng viên có dấu hiệu trùng số điện thoại,
-          CCCD hoặc nhiều nguồn giới thiệu. Khi gộp hồ sơ, hệ thống sẽ kiểm tra lại nguồn giới thiệu
-          và tạm giữ phí đối tác nếu có tranh chấp.
+          CCCD hoặc nhiều nguồn giới thiệu. Khi gộp hồ sơ, hệ thống tự kiểm tra nguồn giới thiệu và
+          tạm giữ phí đối tác (<code>ON_HOLD</code>) nếu phát sinh tranh chấp.
         </Callout>
       )}
 
@@ -151,11 +268,18 @@ export const IntakePage: React.FC = () => {
         <div className="px-5 pt-3">
           <UnderlineTabs
             activeId={activeTab}
-            onChange={(id) => setActiveTab(id as 'intake' | 'duplicates')}
+            onChange={(id) =>
+              setActiveTab(id as 'submissions' | 'intake' | 'duplicates' | 'merges')
+            }
             tabs={[
               {
+                id: 'submissions',
+                label: 'Hàng chờ nộp hồ sơ (Submissions)',
+                count: submissions.length,
+              },
+              {
                 id: 'intake',
-                label: 'Danh sách Ứng viên',
+                label: 'Danh sách Ứng viên (Persons)',
                 count: visiblePersons.length,
               },
               {
@@ -163,18 +287,96 @@ export const IntakePage: React.FC = () => {
                 label: 'Hồ sơ Nghi trùng',
                 count: duplicates.length,
               },
+              {
+                id: 'merges',
+                label: 'Lịch sử Gộp & Hoàn tác',
+                count: mergeHistory.length,
+              },
             ]}
           />
         </div>
 
         <CardBody className="p-0">
-          {activeTab === 'intake' ? (
+          {activeTab === 'submissions' ? (
+            <DataTable
+              data={submissions}
+              rowKey={(s) => s.submissionId}
+              selectedKey={selectedSub?.submissionId}
+              onSelectRow={(s) => setSelectedSubId(s.submissionId)}
+              sourceFooter="Hàng chờ lượt nộp hồ sơ trực tuyến (application_submissions)"
+              columns={[
+                {
+                  key: 'receipt',
+                  header: 'Biên nhận & Ứng viên',
+                  render: (s) => (
+                    <div>
+                      <p className="font-mono font-semibold text-[#1D5CE5]">{s.receiptId}</p>
+                      <p className="text-xs font-medium text-[#0F172A]">
+                        {s.fullName} · {s.phoneMasked}
+                      </p>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'req',
+                  header: 'Đơn tuyển & Consent',
+                  render: (s) => (
+                    <div className="text-xs">
+                      <p className="font-mono text-[#0F172A]">{s.requisitionId}</p>
+                      <p className="text-[#64748B]">
+                        I18: {s.consentGranted ? s.consentVersion : 'Chưa đồng ý'}
+                      </p>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'link',
+                  header: 'Liên kết ATS',
+                  render: (s) => (
+                    <div className="text-xs font-mono text-[#475569]">
+                      <p>Person: {s.personId ?? 'Chưa tạo'}</p>
+                      <p>App: {s.linkedApplicationId ?? 'Chưa tạo'}</p>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'status',
+                  header: 'Trạng thái',
+                  render: (s) => <L3StatusPill status={s.status} />,
+                },
+                {
+                  key: 'actions',
+                  header: 'Xác minh & Tạo hồ sơ',
+                  align: 'right',
+                  render: (s) =>
+                    s.linkedApplicationId ? (
+                      <StatusPill label="Đã tạo hồ sơ ATS" tone="success" />
+                    ) : currentRole.readOnly || !canVerifySub ? (
+                      <span className="text-xs text-[#94A3B8]">Không có quyền</span>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={busy}
+                        icon={<ShieldPlus className="w-3.5 h-3.5" />}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openVerifyModal(s);
+                        }}
+                      >
+                        Xác minh & Liên kết
+                      </Button>
+                    ),
+                },
+              ]}
+            />
+          ) : activeTab === 'intake' ? (
             <DataTable
               data={visiblePersons}
               rowKey={(p) => p.personId}
               selectedKey={selectedPerson?.personId}
               onSelectRow={(p) => setSelectedPersonId(p.personId)}
-              sourceFooter="Danh sách ứng viên đã che thông tin nhạy cảm"
+              sourceFooter="Danh sách ứng viên định danh bằng person_id độc lập (không dùng SĐT làm khóa)"
               columns={[
                 {
                   key: 'person',
@@ -182,13 +384,15 @@ export const IntakePage: React.FC = () => {
                   render: (p) => (
                     <div>
                       <p className="font-semibold text-[#0F172A]">{p.fullName}</p>
-                      <p className="text-xs text-[#64748B] tabular-nums">{p.code}</p>
+                      <p className="text-xs text-[#64748B] font-mono">
+                        {p.code} · {p.personId}
+                      </p>
                     </div>
                   ),
                 },
                 {
                   key: 'pii',
-                  header: 'SĐT & CCCD',
+                  header: 'SĐT & CCCD (Masked)',
                   render: (p) => (
                     <div className="font-mono text-xs tabular-nums text-[#475569]">
                       <p>{p.phoneMasked}</p>
@@ -202,7 +406,9 @@ export const IntakePage: React.FC = () => {
                   render: (p) => (
                     <div>
                       <p className="text-[#0F172A]">{hubMap[p.hubId] ?? p.hubId}</p>
-                      <p className="text-xs text-[#64748B]">{SOURCE_CHANNEL_LABELS[p.sourceChannel] ?? p.sourceChannel}</p>
+                      <p className="text-xs text-[#64748B]">
+                        {SOURCE_CHANNEL_LABELS[p.sourceChannel] ?? p.sourceChannel}
+                      </p>
                     </div>
                   ),
                 },
@@ -211,14 +417,14 @@ export const IntakePage: React.FC = () => {
                   header: 'Xác minh',
                   render: (p) => (
                     <StatusPill
-                      label={p.verified ? 'Đã xác minh' : 'Chờ xác minh'}
+                      label={p.verified ? 'Đã xác minh' : p.verificationStatus ?? 'Chờ xác minh'}
                       tone={p.verified ? 'success' : 'warning'}
                     />
                   ),
                 },
               ]}
             />
-          ) : (
+          ) : activeTab === 'duplicates' ? (
             <DataTable
               data={duplicates}
               rowKey={(d) => d.candidateId}
@@ -259,6 +465,80 @@ export const IntakePage: React.FC = () => {
                 },
               ]}
             />
+          ) : (
+            <DataTable
+              data={mergeHistory}
+              rowKey={(m) => m.mergeId}
+              sourceFooter="Lịch sử gộp hồ sơ ứng viên & hoàn tác (person_merge_history)"
+              columns={[
+                {
+                  key: 'mergeId',
+                  header: 'Mã gộp',
+                  render: (m) => (
+                    <div>
+                      <p className="font-mono font-semibold text-[#1D5CE5]">{m.mergeId}</p>
+                      <p className="text-xs text-[#64748B] tabular-nums">
+                        {formatDateVn(m.mergedAt)}
+                      </p>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'pair',
+                  header: 'Hồ sơ đích ← Hồ sơ cũ',
+                  render: (m) => (
+                    <div className="text-xs">
+                      <p className="font-semibold text-[#0F172A]">
+                        {personMap[m.targetPersonId]?.fullName ?? m.targetPersonId} ←{' '}
+                        {personMap[m.oldPersonId]?.fullName ?? m.oldPersonId}
+                      </p>
+                      <p className="font-mono text-[#64748B]">
+                        {m.targetPersonId} ← {m.oldPersonId}
+                      </p>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'reason',
+                  header: 'Lý do gộp',
+                  render: (m) => <span className="text-xs text-[#475569]">{m.mergeReason}</span>,
+                },
+                {
+                  key: 'reverted',
+                  header: 'Trạng thái',
+                  render: (m) =>
+                    m.isReverted ? (
+                      <StatusPill
+                        label={`Đã hoàn tác (${formatDateVn(m.revertedAt)})`}
+                        tone="warning"
+                      />
+                    ) : (
+                      <StatusPill label="Đang hiệu lực gộp" tone="success" />
+                    ),
+                },
+                {
+                  key: 'actions',
+                  header: 'Thao tác',
+                  align: 'right',
+                  render: (m) =>
+                    m.isReverted ? (
+                      <span className="text-xs text-[#94A3B8]">Đã tách lại</span>
+                    ) : currentRole.readOnly || !canResolveDup ? (
+                      <span className="text-xs text-[#64748B]">Cần ACT-03 / ACT-12</span>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busy}
+                        icon={<RotateCcw className="w-3.5 h-3.5" />}
+                        onClick={() => setRevertMergeId(m.mergeId)}
+                      >
+                        Hoàn tác gộp
+                      </Button>
+                    ),
+                },
+              ]}
+            />
           )}
         </CardBody>
       </Card>
@@ -269,7 +549,7 @@ export const IntakePage: React.FC = () => {
           <Card className="lg:col-span-7 min-w-0">
             <CardHeader
               title={selectedPerson.fullName}
-              subtitle={`Mã ứng viên: ${selectedPerson.code} · Nguồn: ${SOURCE_CHANNEL_LABELS[selectedPerson.sourceChannel] ?? selectedPerson.sourceChannel} · Năm sinh: ${selectedPerson.dobYear}`}
+              subtitle={`Mã ứng viên: ${selectedPerson.code} (${selectedPerson.personId}) · Nguồn: ${SOURCE_CHANNEL_LABELS[selectedPerson.sourceChannel] ?? selectedPerson.sourceChannel}`}
               right={
                 <StatusPill
                   label={selectedPerson.verified ? 'Đã xác minh' : 'Chờ xác minh'}
@@ -279,19 +559,23 @@ export const IntakePage: React.FC = () => {
             />
             <CardBody className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <ReadOnlyField label="Số điện thoại" value={selectedPerson.phoneMasked} mono />
-                <ReadOnlyField label="Mã đối chiếu SĐT" value="Đã mã hóa đối chiếu trùng" />
-                <ReadOnlyField label="Số CCCD" value={selectedPerson.cccdMasked} mono />
-                <ReadOnlyField label="Khu vực quản lý" value={hubMap[selectedPerson.hubId] ?? selectedPerson.hubId} />
+                <ReadOnlyField label="Person ID (Khóa định danh)" value={selectedPerson.personId} mono />
+                <ReadOnlyField label="Số điện thoại (Masked)" value={selectedPerson.phoneMasked} mono />
+                <ReadOnlyField label="Số CCCD (Masked)" value={selectedPerson.cccdMasked} mono />
+                <ReadOnlyField
+                  label="Khu vực quản lý"
+                  value={hubMap[selectedPerson.hubId] ?? selectedPerson.hubId}
+                />
               </div>
 
               {!selectedPerson.verified && !currentRole.readOnly && (
                 <Button
                   variant="primary"
+                  disabled={busy}
                   icon={<UserCheck className="w-4 h-4" />}
-                  onClick={() => handleVerifyPersonApp(selectedPerson.personId)}
+                  onClick={() => void handleVerifyPersonApp(selectedPerson.personId)}
                 >
-                  Xác minh thông tin & Tiếp nhận hồ sơ
+                  {busy ? 'Đang xử lý...' : 'Xác minh thông tin & Tiếp nhận hồ sơ'}
                 </Button>
               )}
               {currentRole.readOnly && (
@@ -322,7 +606,7 @@ export const IntakePage: React.FC = () => {
                     {sub.fullName} · {sub.phoneMasked}
                   </p>
                   <p className="text-[#64748B] text-[11px]">
-                    Đã đồng ý điều khoản bảo mật
+                    Consent: {sub.consentVersion} · {sub.linkedApplicationId ?? 'Chưa liên kết ATS'}
                   </p>
                 </div>
               ))}
@@ -349,7 +633,11 @@ export const IntakePage: React.FC = () => {
                   SĐT: {primaryDupPerson?.phoneMasked} · CCCD: {primaryDupPerson?.cccdMasked}
                 </p>
                 <p className="text-[#475569]">
-                  Nguồn: {primaryDupPerson ? (SOURCE_CHANNEL_LABELS[primaryDupPerson.sourceChannel] ?? primaryDupPerson.sourceChannel) : '—'}
+                  Nguồn:{' '}
+                  {primaryDupPerson
+                    ? SOURCE_CHANNEL_LABELS[primaryDupPerson.sourceChannel] ??
+                      primaryDupPerson.sourceChannel
+                    : '—'}
                 </p>
               </div>
 
@@ -365,7 +653,11 @@ export const IntakePage: React.FC = () => {
                   {suspectedDupPerson?.cccdMasked ?? 'Chờ xác minh'}
                 </p>
                 <p className="text-[#475569]">
-                  Nguồn: {suspectedDupPerson ? (SOURCE_CHANNEL_LABELS[suspectedDupPerson.sourceChannel] ?? suspectedDupPerson.sourceChannel) : 'Đối tác tuyển dụng'}
+                  Nguồn:{' '}
+                  {suspectedDupPerson
+                    ? SOURCE_CHANNEL_LABELS[suspectedDupPerson.sourceChannel] ??
+                      suspectedDupPerson.sourceChannel
+                    : 'Đối tác tuyển dụng'}
                 </p>
               </div>
             </div>
@@ -374,30 +666,43 @@ export const IntakePage: React.FC = () => {
               currentRole.readOnly || !canResolveDup ? (
                 <LockedButton
                   label="Duyệt gộp / tách hồ sơ"
-                  reason="Chỉ Quản lý Vận hành hoặc Trưởng dự án mới có quyền duyệt gộp/tách hồ sơ."
+                  reason="Chỉ Quản lý Vận hành (ACT-03) hoặc Trưởng dự án (ACT-12) mới có quyền duyệt gộp/tách hồ sơ."
                 />
               ) : (
-                <div className="flex flex-wrap items-center gap-3">
-                  <Button
-                    variant="primary"
-                    icon={<GitMerge className="w-4 h-4" />}
-                    onClick={() => handleResolveDup('MERGED')}
-                  >
-                    Gộp thành 1 hồ sơ
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    icon={<XCircle className="w-4 h-4" />}
-                    onClick={() => handleResolveDup('DISMISSED')}
-                  >
-                    Xác nhận 2 người khác nhau
-                  </Button>
+                <div className="space-y-3">
+                  <TextInput
+                    label="Ghi chú lý do xử lý trùng"
+                    value={dupReason}
+                    onChange={(e) => setDupReason(e.target.value)}
+                  />
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button
+                      variant="primary"
+                      disabled={busy}
+                      icon={<GitMerge className="w-4 h-4" />}
+                      onClick={() => void handleResolveDup('MERGED')}
+                    >
+                      {busy ? 'Đang xử lý...' : 'Gộp thành 1 hồ sơ (MERGED)'}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      disabled={busy}
+                      icon={<XCircle className="w-4 h-4" />}
+                      onClick={() => void handleResolveDup('DISMISSED')}
+                    >
+                      Xác nhận 2 người khác nhau (DISMISSED)
+                    </Button>
+                  </div>
                 </div>
               )
             ) : (
               <Callout
                 tone="success"
-                title={selectedDup.status === 'MERGED' ? 'Đã gộp hồ sơ' : 'Đã xác nhận 2 người khác nhau'}
+                title={
+                  selectedDup.status === 'MERGED'
+                    ? 'Đã gộp hồ sơ'
+                    : 'Đã xác nhận 2 người khác nhau'
+                }
               >
                 Người xử lý: <strong>{selectedDup.resolvedBy ?? 'Hệ thống'}</strong>. Quyết định đã
                 được lưu vào lịch sử hệ thống.
@@ -406,6 +711,113 @@ export const IntakePage: React.FC = () => {
           </CardBody>
         </Card>
       )}
+
+      {/* Modal: Verify Submission & Create Person/Application */}
+      <Modal
+        open={verifyOpen}
+        onClose={() => setVerifyOpen(false)}
+        title={`Xác minh & Liên kết Hồ sơ ATS — ${selectedSub?.receiptId ?? ''}`}
+        subtitle="Sinh mã định danh độc lập (person_id), mã hóa PII vào Vault (pgcrypto) và tạo Application."
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" disabled={busy} onClick={() => setVerifyOpen(false)}>
+              Hủy
+            </Button>
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={(e) => void handleVerifySubmission(e)}
+            >
+              {busy ? 'Đang xác minh...' : 'Xác minh & Tạo hồ sơ ATS'}
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={(e) => void handleVerifySubmission(e)} className="space-y-3">
+          <SelectInput
+            label="Liên kết ứng viên có sẵn (tùy chọn — bỏ trống để tạo person_id mới)"
+            value={vPersonId}
+            onChange={(e) => setVPersonId(e.target.value)}
+            options={[
+              { value: '', label: 'Tạo person_id mới hoàn toàn (khuyến nghị)' },
+              ...visiblePersons.map((p) => ({
+                value: p.personId,
+                label: `${p.fullName} (${p.code} · ${p.phoneMasked})`,
+              })),
+            ]}
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <TextInput
+              label="Họ và tên"
+              required
+              value={vFullName}
+              onChange={(e) => setVFullName(e.target.value)}
+            />
+            <TextInput
+              label="Số điện thoại thật (mã hóa PII Vault)"
+              value={vPhone}
+              onChange={(e) => setVPhone(e.target.value)}
+              placeholder="0912345678 (bỏ trống dùng SĐT đã nộp)"
+            />
+            <TextInput
+              label="Số CCCD 12 số (bỏ trống → PENDING_VERIFICATION)"
+              value={vNationalId}
+              onChange={(e) => setVNationalId(e.target.value)}
+              placeholder="031099001234"
+            />
+            <TextInput
+              label="Ngày sinh"
+              type="date"
+              value={vDob}
+              onChange={(e) => setVDob(e.target.value)}
+            />
+            <SelectInput
+              label="Giới tính"
+              value={vGender}
+              onChange={(e) => setVGender(e.target.value as 'Nam' | 'Nữ' | 'Khác')}
+              options={[
+                { value: 'Nam', label: 'Nam' },
+                { value: 'Nữ', label: 'Nữ' },
+                { value: 'Khác', label: 'Khác' },
+              ]}
+            />
+            <SelectInput
+              label="Khu vực (Hub)"
+              value={vHubId}
+              onChange={(e) => setVHubId(e.target.value)}
+              options={hubs.map((h) => ({ value: h.hubId, label: h.name }))}
+            />
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal: Revert Merge */}
+      <Modal
+        open={Boolean(revertMergeId)}
+        onClose={() => setRevertMergeId(null)}
+        title={`Hoàn tác gộp hồ sơ — ${revertMergeId ?? ''}`}
+        subtitle="Khôi phục hồ sơ applications & referrals về person_id cũ và đánh dấu is_reverted = true."
+        footer={
+          <>
+            <Button variant="secondary" disabled={busy} onClick={() => setRevertMergeId(null)}>
+              Hủy
+            </Button>
+            <Button variant="danger" disabled={busy} onClick={(e) => void handleRevertMerge(e)}>
+              {busy ? 'Đang tách...' : 'Xác nhận hoàn tác'}
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={(e) => void handleRevertMerge(e)} className="space-y-3">
+          <TextareaInput
+            label="Lý do hoàn tác gộp hồ sơ"
+            required
+            value={revertReason}
+            onChange={(e) => setRevertReason(e.target.value)}
+          />
+        </form>
+      </Modal>
 
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
     </div>

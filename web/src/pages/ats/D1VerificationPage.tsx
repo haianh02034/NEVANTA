@@ -10,7 +10,6 @@ import {
   CardBody,
   DataTable,
   L3StatusPill,
-  StatusPill,
   Callout,
   Button,
   LockedButton,
@@ -49,28 +48,31 @@ export const D1VerificationPage: React.FC = () => {
     persons,
     customers,
     customerContacts,
+    evidences,
     d1Proposals,
     hubs,
     isHubVisible,
     createD1Proposal,
-    approveD1Proposal,
-    rejectD1Proposal,
+    decideD1Proposal,
   } = useNevantaStore();
 
   const [mode, setMode] = useState<'single' | 'batch'>('single');
   const [selectedAppId, setSelectedAppId] = useState<string>('');
   const [proposedD1Date, setProposedD1Date] = useState('2027-04-02');
+  const [shift, setShift] = useState('Ca ngày');
   const [batchCode, setBatchCode] = useState('BATCH-DHP-20270402');
-  const [onBehalfOf, setOnBehalfOf] = useState(customerContacts[0]?.fullName ?? '');
+  const [onBehalfOf, setOnBehalfOf] = useState('');
   const [intakeChannel, setIntakeChannel] =
     useState<OnBehalfOfMeta['intakeChannel']>('paper_timesheet');
-  const [evidenceFile, setEvidenceFile] = useState<string>('EVD-D1-CHAMCONG-20270402.pdf');
+  const [evidenceFile, setEvidenceFile] = useState<string>('');
+  const [createIdemKey, setCreateIdemKey] = useState('');
 
-  const [selectedProposalId, setSelectedProposalId] = useState<string>(
-    d1Proposals[0]?.proposalId ?? ''
-  );
+  const [selectedProposalId, setSelectedProposalId] = useState<string>('');
+  const [overrideD1Date, setOverrideD1Date] = useState('');
+  const [decideIdemKey, setDecideIdemKey] = useState('');
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const personMap = useMemo(() => Object.fromEntries(persons.map((p) => [p.personId, p])), [persons]);
@@ -91,10 +93,28 @@ export const D1VerificationPage: React.FC = () => {
     [applications, isHubVisible]
   );
 
-  const effectiveAppId =
-    eligibleApps.find((a) => a.applicationId === selectedAppId)?.applicationId ??
-    eligibleApps[0]?.applicationId ??
+  const effectiveApp =
+    eligibleApps.find((a) => a.applicationId === selectedAppId) ?? eligibleApps[0] ?? null;
+  const effectiveAppId = effectiveApp?.applicationId ?? '';
+
+  // Active customer contacts with canConfirmD1 = true (prioritize selected application's customer)
+  const validContacts = useMemo(() => {
+    const activeD1 = customerContacts.filter((cc) => cc.canConfirmD1 && cc.active);
+    if (!effectiveApp) return activeD1;
+    const matched = activeD1.filter((cc) => cc.customerId === effectiveApp.customerId);
+    return matched.length > 0 ? matched : activeD1;
+  }, [customerContacts, effectiveApp]);
+
+  const effectiveOnBehalfOf =
+    validContacts.find((cc) => cc.contactId === onBehalfOf || cc.fullName === onBehalfOf)
+      ?.contactId ??
+    validContacts[0]?.contactId ??
     '';
+
+  const effectiveEvidenceId =
+    evidenceFile ||
+    evidences.find((e) => e.category === 'D1_TIMESHEET' || e.category === 'D1_PROOF')?.evidenceId ||
+    'EVD-D1-CHAMCONG-20270402.pdf';
 
   const visibleProposals = useMemo(
     () => d1Proposals.filter((p) => isHubVisible(p.hubId)),
@@ -102,58 +122,98 @@ export const D1VerificationPage: React.FC = () => {
   );
 
   const selectedProposal =
-    visibleProposals.find((p) => p.proposalId === selectedProposalId) ?? visibleProposals[0] ?? null;
+    visibleProposals.find((p) => p.proposalId === selectedProposalId) ??
+    visibleProposals[0] ??
+    null;
 
   const isSameMaker = selectedProposal
     ? selectedProposal.onBehalfOfMeta.recordedBy === currentRole.userId
     : false;
   const canCheckRole = currentRole.roleId === 'ACT-02' || currentRole.roleId === 'ACT-12';
+  const canProposeRole = ['ACT-05', 'ACT-02', 'ACT-12'].includes(currentRole.roleId);
 
-  const handleCreateProposal = (e: React.FormEvent) => {
+  const handleCreateProposal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!effectiveAppId) {
-      setToast({ ok: false, text: 'Không có ứng viên đủ điều kiện ghi nhận ngày đi làm trong khu vực này.' });
+      setToast({
+        ok: false,
+        text: 'Không có ứng viên đủ điều kiện ghi nhận ngày đi làm trong khu vực này.',
+      });
       return;
     }
-    const res = createD1Proposal({
-      applicationId: effectiveAppId,
-      proposedD1Date,
-      batchCode: mode === 'batch' ? batchCode : undefined,
-      onBehalfOfMeta: {
-        recordedBy: currentRole.userId,
-        onBehalfOf,
-        intakeChannel,
-        evidenceId: evidenceFile,
-      },
-    });
-    setToast({ ok: res.ok, text: res.message });
-    if (res.ok && res.data) {
-      setSelectedProposalId(res.data.proposalId);
+    if (!effectiveOnBehalfOf) {
+      setToast({
+        ok: false,
+        text: 'Chưa có đầu mối khách hàng hợp lệ có quyền xác nhận D1 (can_confirm_d1).',
+      });
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await createD1Proposal({
+        applicationId: effectiveAppId,
+        proposedD1Date,
+        batchCode: mode === 'batch' ? batchCode : undefined,
+        shift,
+        idempotencyKey: createIdemKey.trim() || undefined,
+        onBehalfOfMeta: {
+          recordedBy: currentRole.userId,
+          onBehalfOf: effectiveOnBehalfOf,
+          intakeChannel,
+          evidenceId: effectiveEvidenceId,
+        },
+      });
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok && res.data?.proposalId) {
+        setSelectedProposalId(res.data.proposalId);
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleApprove = () => {
+  const handleApprove = async () => {
     if (!selectedProposal) return;
-    const res = approveD1Proposal(selectedProposal.proposalId);
-    setToast({ ok: res.ok, text: res.message });
+    setBusy(true);
+    try {
+      const res = await decideD1Proposal({
+        proposalId: selectedProposal.proposalId,
+        decision: 'APPROVED',
+        overrideD1Date: overrideD1Date.trim() || undefined,
+        idempotencyKey: decideIdemKey.trim() || undefined,
+      });
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok) setOverrideD1Date('');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleReject = (e: React.FormEvent) => {
+  const handleReject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProposal || !rejectReason.trim()) return;
-    const res = rejectD1Proposal(selectedProposal.proposalId, rejectReason.trim());
-    setToast({ ok: res.ok, text: res.message });
-    if (res.ok) {
-      setRejectOpen(false);
-      setRejectReason('');
+    setBusy(true);
+    try {
+      const res = await decideD1Proposal({
+        proposalId: selectedProposal.proposalId,
+        decision: 'REJECTED',
+        reason: rejectReason.trim(),
+      });
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok) {
+        setRejectOpen(false);
+        setRejectReason('');
+      }
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Xác nhận Ngày đi làm"
-        subtitle="Nhân sự tại nhà máy ghi nhận ngày đầu ứng viên đi làm và chuyển Điều phối khu vực kiểm tra chéo."
+        title="Xác nhận Ngày đi làm D1 (UC-09)"
+        subtitle="Onsite/Điều phối lập đề nghị D1 theo ủy quyền khách hàng (A01-5) và kiểm tra chéo Maker-Checker tạo Placement + lịch Dx."
         badge={{
           label: `${visibleProposals.filter((p) => p.proposalStatus === 'PENDING_CHECK').length} đề nghị chờ duyệt`,
           tone: 'warning',
@@ -165,8 +225,8 @@ export const D1VerificationPage: React.FC = () => {
         {/* Left 7-col: Onsite Proposal Form */}
         <Card className="lg:col-span-7 min-w-0">
           <CardHeader
-            title="Ghi nhận Ngày đầu đi làm"
-            subtitle="Điền thông tin ứng viên nhận việc và đính kèm chứng từ xác nhận từ nhà máy."
+            title="Ghi nhận Ngày đầu đi làm (D1)"
+            subtitle="Bắt buộc đủ 4 trường truy vết on_behalf_of và chứng từ xác nhận từ nhà máy."
             right={
               <div className="inline-flex rounded-lg bg-[#F1F5F9] p-0.5 border border-[#E2E8F0]">
                 <button
@@ -192,10 +252,10 @@ export const D1VerificationPage: React.FC = () => {
             }
           />
           <CardBody>
-            <form onSubmit={handleCreateProposal} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <form onSubmit={(e) => void handleCreateProposal(e)} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <SelectInput
-                  label="Ứng viên đủ điều kiện nhận việc"
+                  label="Ứng viên đủ điều kiện D1"
                   required
                   value={effectiveAppId}
                   onChange={(e) => setSelectedAppId(e.target.value)}
@@ -205,18 +265,23 @@ export const D1VerificationPage: React.FC = () => {
                           const p = personMap[a.personId];
                           return {
                             value: a.applicationId,
-                            label: p?.fullName ?? 'Ứng viên',
+                            label: `${p?.fullName ?? a.personId} (${a.applicationId})`,
                           };
                         })
                       : [{ value: '', label: 'Không có ứng viên chờ xác nhận' }]
                   }
                 />
                 <TextInput
-                  label="Ngày bắt đầu đi làm"
+                  label="Ngày bắt đầu đi làm (D1)"
                   type="date"
                   required
                   value={proposedD1Date}
                   onChange={(e) => setProposedD1Date(e.target.value)}
+                />
+                <TextInput
+                  label="Ca làm việc"
+                  value={shift}
+                  onChange={(e) => setShift(e.target.value)}
                 />
               </div>
 
@@ -230,30 +295,29 @@ export const D1VerificationPage: React.FC = () => {
                 />
               )}
 
-              {/* Mandatory 4-Field Confirmation Block */}
+              {/* Mandatory 4-Field Confirmation Block (A01-5) */}
               <div className="rounded-lg border border-[#D6E4FF] bg-[#EEF4FF]/40 p-4 space-y-3">
                 <p className="text-xs font-bold text-[#1646B8]">
-                  THÔNG TIN XÁC NHẬN TỪ NHÀ MÁY (BẮT BUỘC)
+                  THÔNG TIN XÁC NHẬN TỪ NHÀ MÁY — A01-5 (BẮT BUỘC)
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <ReadOnlyField
-                    label="1. Người ghi nhận"
-                    value={currentRole.userName}
-                  />
+                  <ReadOnlyField label="1. Người ghi nhận (recorded_by)" value={currentRole.userName} />
                   <SelectInput
-                    label="2. Đại diện khách hàng xác nhận"
+                    label="2. Đại diện KH xác nhận (on_behalf_of)"
                     required
-                    value={onBehalfOf}
+                    value={effectiveOnBehalfOf}
                     onChange={(e) => setOnBehalfOf(e.target.value)}
-                    options={customerContacts
-                      .filter((cc) => cc.canConfirmD1 && cc.active)
-                      .map((cc) => ({
-                        value: cc.fullName,
-                        label: `${cc.fullName} (${cc.title})`,
-                      }))}
+                    options={
+                      validContacts.length > 0
+                        ? validContacts.map((cc) => ({
+                            value: cc.contactId,
+                            label: `${cc.fullName} — ${cc.title} (${customerMap[cc.customerId]?.code ?? cc.customerId})`,
+                          }))
+                        : [{ value: '', label: 'Chưa có đầu mối can_confirm_d1' }]
+                    }
                   />
                   <SelectInput
-                    label="3. Hình thức nhận xác nhận"
+                    label="3. Hình thức nhận xác nhận (intake_channel)"
                     required
                     value={intakeChannel}
                     onChange={(e) =>
@@ -263,26 +327,32 @@ export const D1VerificationPage: React.FC = () => {
                       { value: 'paper_timesheet', label: 'Bảng chấm công giấy có ký xác nhận' },
                       { value: 'email', label: 'Email xác nhận từ HR Nhà máy' },
                       { value: 'zalo', label: 'Zalo nhóm vận hành nhà máy' },
+                      { value: 'phone', label: 'Gọi điện xác nhận' },
                       { value: 'onsite_direct', label: 'Điểm danh trực tiếp tại cổng nhà máy' },
                     ]}
                   />
-                  <ReadOnlyField
-                    label="4. Tệp chứng từ đính kèm"
-                    value={evidenceFile}
-                    mono
+                  <TextInput
+                    label="4. Mã / Tệp chứng từ (evidence_id)"
+                    required
+                    value={effectiveEvidenceId}
+                    onChange={(e) => setEvidenceFile(e.target.value)}
+                    className="font-mono text-xs"
                   />
                 </div>
                 <EvidenceDropzone
-                  fileName={evidenceFile}
+                  fileName={effectiveEvidenceId}
                   onSelectMock={() =>
                     setEvidenceFile(`EVD-D1-${proposedD1Date.replace(/-/g, '')}-SIGNED.pdf`)
                   }
                 />
               </div>
 
-              <ReadOnlyField
-                label="Mã kiểm tra chống trùng lịch"
-                value="Đã kiểm tra không trùng ngày đi làm"
+              <TextInput
+                label="Khóa chống trùng lập đề nghị (idempotency_key — tùy chọn)"
+                value={createIdemKey}
+                onChange={(e) => setCreateIdemKey(e.target.value)}
+                placeholder="d1-prop-unique-key"
+                className="font-mono text-xs"
               />
 
               {currentRole.readOnly ? (
@@ -290,14 +360,20 @@ export const D1VerificationPage: React.FC = () => {
                   label="Ghi nhận bị khóa"
                   reason="Tài khoản hiện tại chỉ có quyền xem."
                 />
+              ) : !canProposeRole ? (
+                <LockedButton
+                  label="Chỉ ACT-05, ACT-02 hoặc ACT-12 được lập đề nghị D1"
+                  reason="Vai trò hiện tại không có quyền lập đề nghị xác nhận ngày đi làm."
+                />
               ) : (
                 <Button
                   type="submit"
                   variant="primary"
+                  disabled={busy}
                   className="w-full"
                   icon={<FileCheck className="w-4 h-4" />}
                 >
-                  Gửi đề nghị kiểm tra chéo
+                  {busy ? 'Đang gửi đề nghị...' : 'Gửi đề nghị kiểm tra chéo'}
                 </Button>
               )}
             </form>
@@ -307,8 +383,8 @@ export const D1VerificationPage: React.FC = () => {
         {/* Right 5-col: Checker Inspector */}
         <Card className="lg:col-span-5 min-w-0">
           <CardHeader
-            title="Kiểm tra chéo & Phê duyệt"
-            subtitle="Người phê duyệt phải khác người ghi nhận để đảm bảo tính minh bạch."
+            title="Kiểm tra chéo & Phê duyệt (Maker-Checker)"
+            subtitle="Người phê duyệt (checked_by) phải khác người ghi nhận (recorded_by)."
             right={selectedProposal && <L3StatusPill status={selectedProposal.proposalStatus} />}
           />
           <CardBody className="space-y-4">
@@ -329,15 +405,16 @@ export const D1VerificationPage: React.FC = () => {
                   </div>
                   <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5">
                     <span className="text-[#64748B]">Người duyệt hiện tại:</span>
-                    <span className="font-semibold text-[#1D5CE5]">
-                      {currentRole.userName}
-                    </span>
+                    <span className="font-semibold text-[#1D5CE5]">{currentRole.userName}</span>
                   </div>
                   <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5">
                     <span className="text-[#64748B]">Đại diện khách hàng:</span>
                     <span className="font-medium text-[#0F172A]">
-                      {customerContacts.find((cc) => cc.contactId === selectedProposal.onBehalfOfMeta.onBehalfOf)?.fullName ??
-                        selectedProposal.onBehalfOfMeta.onBehalfOf}
+                      {customerContacts.find(
+                        (cc) =>
+                          cc.contactId === selectedProposal.onBehalfOfMeta.onBehalfOf ||
+                          cc.contactId === selectedProposal.customerContactId
+                      )?.fullName ?? selectedProposal.onBehalfOfMeta.onBehalfOf}
                     </span>
                   </div>
                   <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5">
@@ -346,19 +423,17 @@ export const D1VerificationPage: React.FC = () => {
                       {INTAKE_CHANNEL_LABELS[selectedProposal.onBehalfOfMeta.intakeChannel] ??
                         selectedProposal.onBehalfOfMeta.intakeChannel}{' '}
                       ·{' '}
-                      <span className="font-medium">
-                        {selectedProposal.onBehalfOfMeta.evidenceId
-                          ? selectedProposal.onBehalfOfMeta.evidenceId.includes('.')
-                            ? selectedProposal.onBehalfOfMeta.evidenceId
-                            : 'Đã đính kèm chứng từ'
-                          : 'Chưa có'}
+                      <span className="font-mono font-medium">
+                        {selectedProposal.onBehalfOfMeta.evidenceId ?? 'Chưa có'}
                       </span>
                     </span>
                   </div>
                   {selectedProposal.batchCode && (
                     <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5">
                       <span className="text-[#64748B]">Mã lô:</span>
-                      <span className="font-mono text-[#1D5CE5] break-all">{selectedProposal.batchCode}</span>
+                      <span className="font-mono text-[#1D5CE5] break-all">
+                        {selectedProposal.batchCode}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -372,30 +447,50 @@ export const D1VerificationPage: React.FC = () => {
                   ) : isSameMaker ? (
                     <LockedButton
                       label="Không thể tự duyệt đề nghị của mình"
-                      reason="Người lập và người duyệt phải khác nhau. Hãy chuyển sang vai trò Điều phối khu vực hoặc Trưởng dự án để kiểm tra chéo."
+                      reason="Người lập và người duyệt phải khác nhau. Hãy chuyển sang Điều phối Hub (ACT-02) hoặc Trưởng dự án (ACT-12) để kiểm tra chéo."
                     />
                   ) : !canCheckRole ? (
                     <LockedButton
-                      label="Chỉ Điều phối khu vực hoặc Trưởng dự án được duyệt"
+                      label="Chỉ Điều phối Hub hoặc Trưởng dự án được duyệt"
                       reason="Vai trò hiện tại không có quyền kiểm tra chéo xác nhận nhận việc."
                     />
                   ) : (
-                    <div className="space-y-2.5">
+                    <div className="space-y-3">
                       <Callout tone="success" title="Đủ điều kiện kiểm tra chéo">
-                        Người duyệt khác người ghi nhận. Khi phê duyệt, hệ thống sẽ chốt ngày đi làm
-                        và tự động tạo lịch theo dõi mốc 30 ngày.
+                        Người duyệt khác người ghi nhận. Khi phê duyệt, hệ thống tự tạo{' '}
+                        <code>placement</code> và lịch mốc D7/D30/D60/D90 (idempotent).
                       </Callout>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <TextInput
+                          label="Điều chỉnh ngày D1 (chỉ ACT-12)"
+                          type="date"
+                          value={overrideD1Date}
+                          onChange={(e) => setOverrideD1Date(e.target.value)}
+                          disabled={currentRole.roleId !== 'ACT-12'}
+                        />
+                        <TextInput
+                          label="Idempotency Key duyệt (tùy chọn)"
+                          value={decideIdemKey}
+                          onChange={(e) => setDecideIdemKey(e.target.value)}
+                          placeholder={`d1-${selectedProposal.proposalId}`}
+                          className="font-mono text-xs"
+                        />
+                      </div>
+
                       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                         <Button
                           variant="primary"
                           className="flex-1"
+                          disabled={busy}
                           icon={<ShieldCheck className="w-4 h-4" />}
-                          onClick={handleApprove}
+                          onClick={() => void handleApprove()}
                         >
-                          Duyệt nhận việc & Tạo lịch theo dõi
+                          {busy ? 'Đang duyệt...' : 'Duyệt D1 & Sinh lịch Dx'}
                         </Button>
                         <Button
                           variant="danger"
+                          disabled={busy}
                           icon={<XCircle className="w-4 h-4" />}
                           onClick={() => setRejectOpen(true)}
                         >
@@ -404,10 +499,12 @@ export const D1VerificationPage: React.FC = () => {
                       </div>
                     </div>
                   )
-                ) : selectedProposal.proposalStatus === 'APPROVED' ? (
+                ) : selectedProposal.proposalStatus === 'APPROVED' ||
+                  selectedProposal.proposalStatus === 'CONFIRMED' ? (
                   <Callout tone="success" title="Đã duyệt ngày đầu đi làm">
-                    Đã kiểm tra chéo bởi <strong>{resolveUserName(selectedProposal.checkedBy)}</strong>. Hồ sơ đã được
-                    chốt nhận việc và tạo lịch theo dõi mốc 30 ngày.
+                    Đã kiểm tra chéo bởi{' '}
+                    <strong>{resolveUserName(selectedProposal.checkedBy)}</strong>. Hồ sơ đã được
+                    chốt nhận việc và sinh lịch mốc D7/D30/D60/D90.
                   </Callout>
                 ) : (
                   <Callout tone="danger" title="Đề nghị đã bị từ chối">
@@ -441,7 +538,8 @@ export const D1VerificationPage: React.FC = () => {
                   {personMap[p.personId]?.fullName ?? p.personId}
                 </p>
                 <p className="text-xs text-[#64748B]">
-                  {customerMap[p.customerId]?.name ?? p.customerId} · {hubMap[p.hubId] ?? p.hubId}
+                  {customerMap[p.customerId]?.name ?? p.customerId} ·{' '}
+                  {hubMap[p.hubId] ?? p.hubId}
                 </p>
               </div>
             ),
@@ -463,7 +561,9 @@ export const D1VerificationPage: React.FC = () => {
           {
             key: 'date',
             header: 'Ngày đi làm',
-            render: (p) => <span className="font-semibold tabular-nums">{formatDateVn(p.proposedD1Date)}</span>,
+            render: (p) => (
+              <span className="font-semibold tabular-nums">{formatDateVn(p.proposedD1Date)}</span>
+            ),
           },
           {
             key: 'maker',
@@ -493,16 +593,16 @@ export const D1VerificationPage: React.FC = () => {
         subtitle="Vui lòng nhập lý do từ chối để lưu lịch sử xử lý."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setRejectOpen(false)}>
+            <Button variant="secondary" disabled={busy} onClick={() => setRejectOpen(false)}>
               Hủy
             </Button>
-            <Button variant="danger" onClick={handleReject}>
-              Xác nhận từ chối
+            <Button variant="danger" disabled={busy} onClick={(e) => void handleReject(e)}>
+              {busy ? 'Đang từ chối...' : 'Xác nhận từ chối'}
             </Button>
           </>
         }
       >
-        <form onSubmit={handleReject} className="space-y-3">
+        <form onSubmit={(e) => void handleReject(e)} className="space-y-3">
           <TextareaInput
             label="Lý do từ chối"
             required
