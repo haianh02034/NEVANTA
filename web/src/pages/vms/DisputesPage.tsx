@@ -1,5 +1,15 @@
 import React, { useState, useMemo } from 'react';
-import { Scale, Clock, AlertTriangle, CheckCircle2, Plus, ArrowRight } from 'lucide-react';
+import {
+  Scale,
+  Clock,
+  AlertTriangle,
+  CheckCircle2,
+  Plus,
+  ArrowRight,
+  RotateCcw,
+  ClipboardCheck,
+  Banknote,
+} from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import { resolveUserName } from '../../utils/displayNames';
 import { PageHeader } from '../../components/layout';
@@ -16,6 +26,7 @@ import {
   LockedButton,
   Modal,
   SelectInput,
+  TextInput,
   TextareaInput,
   HighlightMetricBar,
   ToastBanner,
@@ -28,29 +39,46 @@ const formatDateVn = (iso?: string): string => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 };
 
+const calcSlaDaysLeft = (slaDueDate?: string): number | null => {
+  if (!slaDueDate) return null;
+  const due = new Date(`${slaDueDate.slice(0, 10)}T23:59:59Z`).getTime();
+  const now = Date.now();
+  return Math.ceil((due - now) / (1000 * 60 * 60 * 24));
+};
+
 export const DisputesPage: React.FC = () => {
   const {
     currentRole,
     disputes,
+    attributionDecisions,
     partners,
     referrals,
     persons,
     requisitions,
     charges,
+    evidences,
     hubs,
     isHubVisible,
     openSourceDispute,
     decideSourceDispute,
+    transferAttributionToCommercial,
   } = useNevantaStore();
 
-  const [selectedDisputeId, setSelectedDisputeId] = useState<string>(disputes[0]?.disputeId ?? '');
+  const [selectedDisputeId, setSelectedDisputeId] = useState<string>('');
   const [winnerPartnerId, setWinnerPartnerId] = useState<string>('');
   const [decisionReason, setDecisionReason] = useState(
     'Căn cứ thời điểm giới thiệu sớm hơn và chứng từ hợp lệ của đối tác.'
   );
+  const [decisionEvidenceId, setDecisionEvidenceId] = useState('');
   const [openModal, setOpenModal] = useState(false);
-  const [newPersonId, setNewPersonId] = useState(persons[0]?.personId ?? '');
-  const [newReqId, setNewReqId] = useState(requisitions[0]?.requisitionId ?? '');
+  const [newPersonId, setNewPersonId] = useState('');
+  const [newReqId, setNewReqId] = useState('');
+  const [newPartnerIds, setNewPartnerIds] = useState<string[]>([]);
+  const [newReason, setNewReason] = useState('Phát hiện nhiều đối tác cùng gửi 1 ứng viên.');
+
+  const [reopenOpen, setReopenOpen] = useState(false);
+  const [reopenReason, setReopenReason] = useState('Bổ sung chứng từ xác nhận nguồn mới từ đối tác.');
+  const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const partnerMap = useMemo(
@@ -93,49 +121,153 @@ export const DisputesPage: React.FC = () => {
     );
   }, [referrals, selectedDispute]);
 
+  const disputeDecisions = useMemo(() => {
+    if (!selectedDispute) return [];
+    return attributionDecisions.filter((ad) => ad.disputeId === selectedDispute.disputeId);
+  }, [attributionDecisions, selectedDispute]);
+
+  const canOpenRole = ['ACT-06', 'ACT-03', 'ACT-12'].includes(currentRole.roleId);
   const canDecideRole = currentRole.roleId === 'ACT-03' || currentRole.roleId === 'ACT-12';
+  const canTransferFee = ['ACT-06', 'ACT-12', 'ACT-10', 'ACT-01'].includes(currentRole.roleId);
 
   const effectiveWinner =
     winnerPartnerId && selectedDispute?.claimPartnerIds.includes(winnerPartnerId)
       ? winnerPartnerId
-      : selectedDispute?.claimPartnerIds[0] ?? '';
+      : selectedDispute?.winnerPartnerId ?? selectedDispute?.claimPartnerIds[0] ?? '';
 
-  const handleDecide = (e: React.FormEvent) => {
+  const effectiveNewPersonId = newPersonId || persons[0]?.personId || '';
+  const effectiveNewReqId = newReqId || requisitions[0]?.requisitionId || '';
+
+  const handleAssess = async () => {
+    if (!selectedDispute || !effectiveWinner) return;
+    setBusy(true);
+    try {
+      const res = await decideSourceDispute(
+        selectedDispute.disputeId,
+        effectiveWinner,
+        decisionReason,
+        'ASSESS',
+        decisionEvidenceId.trim() || undefined
+      );
+      setToast({ ok: res.ok, text: res.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDecide = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDispute || !effectiveWinner) return;
-    const res = decideSourceDispute(selectedDispute.disputeId, effectiveWinner, decisionReason);
-    setToast({ ok: res.ok, text: res.message });
+    setBusy(true);
+    try {
+      const res = await decideSourceDispute(
+        selectedDispute.disputeId,
+        effectiveWinner,
+        decisionReason,
+        'APPROVE',
+        decisionEvidenceId.trim() || undefined
+      );
+      setToast({ ok: res.ok, text: res.message });
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleOpenDispute = (e: React.FormEvent) => {
+  const handleReopen = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = openSourceDispute(
-      newPersonId,
-      newReqId,
-      partners.slice(0, 2).map((p) => p.partnerId)
-    );
-    setToast({ ok: res.ok, text: res.message });
-    if (res.ok) setOpenModal(false);
+    if (!selectedDispute || !reopenReason.trim()) return;
+    setBusy(true);
+    try {
+      const res = await decideSourceDispute(
+        selectedDispute.disputeId,
+        '',
+        reopenReason.trim(),
+        'REOPEN'
+      );
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok) setReopenOpen(false);
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const handleTransferToCommercial = async () => {
+    if (!selectedDispute) return;
+    setBusy(true);
+    try {
+      const res = await transferAttributionToCommercial({
+        disputeId: selectedDispute.disputeId,
+      });
+      setToast({ ok: res.ok, text: res.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleOpenDispute = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const pids =
+      newPartnerIds.length >= 2
+        ? newPartnerIds
+        : partners.slice(0, 2).map((p) => p.partnerId);
+    if (!effectiveNewPersonId || !effectiveNewReqId || pids.length < 2) {
+      setToast({
+        ok: false,
+        text: 'Cần chọn Ứng viên, Đơn tuyển và ít nhất 2 Đối tác tranh chấp.',
+      });
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await openSourceDispute(
+        effectiveNewPersonId,
+        effectiveNewReqId,
+        pids,
+        newReason.trim()
+      );
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok) {
+        if (res.data?.disputeId) setSelectedDisputeId(res.data.disputeId);
+        setOpenModal(false);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const togglePartnerInNew = (pid: string) => {
+    setNewPartnerIds((prev) =>
+      prev.includes(pid) ? prev.filter((id) => id !== pid) : [...prev, pid]
+    );
+  };
+
+  const slaDaysLeft = selectedDispute ? calcSlaDaysLeft(selectedDispute.slaDueDate) : null;
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Tranh chấp nguồn ứng viên"
-        subtitle="Phân xử khi nhiều đối tác cùng giới thiệu một ứng viên và tạm giữ khoản phí liên quan."
+        title="Tranh chấp nguồn ứng viên (UC-11 / UC-12)"
+        subtitle="Phân xử SLA 5–7 ngày (A04-4) khi nhiều đối tác giới thiệu 1 ứng viên, tạm giữ phí ON_HOLD và chuyển quyền sang Thương mại (UC-20)."
         badge={{
           label: `${visibleDisputes.filter((d) => d.disputeStatus !== 'DECIDED').length} vụ đang mở`,
           tone: visibleDisputes.some((d) => d.disputeStatus !== 'DECIDED') ? 'danger' : 'success',
         }}
         actions={
-          <Button
-            variant="primary"
-            disabled={currentRole.readOnly}
-            icon={<Plus className="w-4 h-4" />}
-            onClick={() => setOpenModal(true)}
-          >
-            Mở tranh chấp mới
-          </Button>
+          !currentRole.readOnly && canOpenRole ? (
+            <Button
+              variant="primary"
+              disabled={busy}
+              icon={<Plus className="w-4 h-4" />}
+              onClick={() => {
+                setNewPersonId(persons[0]?.personId ?? '');
+                setNewReqId(requisitions[0]?.requisitionId ?? '');
+                setNewPartnerIds(partners.slice(0, 2).map((p) => p.partnerId));
+                setOpenModal(true);
+              }}
+            >
+              Mở tranh chấp mới
+            </Button>
+          ) : undefined
         }
       />
 
@@ -144,13 +276,17 @@ export const DisputesPage: React.FC = () => {
         <KpiCard
           variant="hero"
           label="Tranh chấp đang mở"
-          value={visibleDisputes.filter((d) => d.disputeStatus === 'OPENED').length}
+          value={
+            visibleDisputes.filter(
+              (d) => d.disputeStatus === 'OPENED' || d.disputeStatus === 'REOPENED'
+            ).length
+          }
           unit="vụ"
           icon={<Scale className="w-4 h-4" />}
         />
         <KpiCard
           variant="warning"
-          label="Chờ bổ sung bằng chứng"
+          label="Chờ bằng chứng / Thẩm định"
           value={visibleDisputes.filter((d) => d.disputeStatus === 'PENDING_EVIDENCE').length}
           unit="vụ"
           icon={<Clock className="w-4 h-4" />}
@@ -159,7 +295,7 @@ export const DisputesPage: React.FC = () => {
           variant="danger"
           label="Khoản phí đang tạm giữ"
           value={onHoldChargesCount}
-          unit="khoản"
+          unit="khoản ON_HOLD"
           icon={<AlertTriangle className="w-4 h-4" />}
         />
         <KpiCard
@@ -172,9 +308,9 @@ export const DisputesPage: React.FC = () => {
 
       {onHoldChargesCount > 0 && (
         <Callout tone="warning" title="Khoản phí đang được tạm giữ tự động">
-          Hiện có <strong>{onHoldChargesCount}</strong> khoản phí trả đối tác đang được{' '}
-          <strong>tạm giữ</strong> do tranh chấp chưa kết thúc. Bộ phận tài chính chưa thể chi trả
-          cho đến khi Quản lý chốt kết quả phân xử.
+          Hiện có <strong>{onHoldChargesCount}</strong> khoản phí trả đối tác đang ở trạng thái{' '}
+          <strong>ON_HOLD</strong> do tranh chấp chưa kết thúc. Tài chính chưa thể lập lệnh chi cho
+          đến khi chốt phân xử.
         </Callout>
       )}
 
@@ -186,7 +322,7 @@ export const DisputesPage: React.FC = () => {
             rowKey={(d) => d.disputeId}
             selectedKey={selectedDispute?.disputeId}
             onSelectRow={(d) => setSelectedDisputeId(d.disputeId)}
-            sourceFooter="Danh sách vụ tranh chấp nguồn giữa các đối tác"
+            sourceFooter="Danh sách vụ tranh chấp nguồn giữa các đối tác (SLA 5–7 ngày)"
             columns={[
               {
                 key: 'id',
@@ -196,7 +332,7 @@ export const DisputesPage: React.FC = () => {
                     <p className="font-semibold text-[#0F172A]">
                       {personMap[d.personId]?.fullName ?? d.personId}
                     </p>
-                    <p className="text-xs text-[#64748B]">
+                    <p className="text-xs text-[#64748B] font-mono">
                       {d.disputeId} · {hubMap[d.hubId] ?? d.hubId}
                     </p>
                   </div>
@@ -219,13 +355,26 @@ export const DisputesPage: React.FC = () => {
               },
               {
                 key: 'sla',
-                header: 'Hạn xử lý',
-                render: (d) => (
-                  <div>
-                    <p className="font-semibold text-[#C92A3E] tabular-nums">{formatDateVn(d.slaDueDate)}</p>
-                    <p className="text-xs text-[#64748B]">{hubMap[d.hubId] ?? d.hubId}</p>
-                  </div>
-                ),
+                header: 'Hạn xử lý (SLA)',
+                render: (d) => {
+                  const left = calcSlaDaysLeft(d.slaDueDate);
+                  return (
+                    <div>
+                      <p className="font-semibold text-[#C92A3E] tabular-nums">
+                        {formatDateVn(d.slaDueDate)}
+                      </p>
+                      <p className="text-xs text-[#64748B]">
+                        {d.disputeStatus === 'DECIDED'
+                          ? 'Đã hoàn tất'
+                          : left !== null && left < 0
+                          ? `Quá hạn ${Math.abs(left)} ngày`
+                          : left !== null
+                          ? `Còn ${left} ngày (SLA 5–7d)`
+                          : 'SLA 5–7 ngày'}
+                      </p>
+                    </div>
+                  );
+                },
               },
               {
                 key: 'status',
@@ -247,9 +396,15 @@ export const DisputesPage: React.FC = () => {
               />
               <CardBody className="space-y-4">
                 <HighlightMetricBar
-                  label="Ứng viên đang tranh chấp"
-                  value={personMap[selectedDispute.personId]?.fullName ?? selectedDispute.personId}
-                  sublabel={`Mở ngày ${formatDateVn(selectedDispute.openedAt)} · Hạn xử lý ${formatDateVn(selectedDispute.slaDueDate)}`}
+                  label="Hạn xử lý SLA 5–7 ngày (A04-4)"
+                  value={formatDateVn(selectedDispute.slaDueDate)}
+                  sublabel={`Mở ngày ${formatDateVn(selectedDispute.openedAt)} · ${
+                    selectedDispute.disputeStatus === 'DECIDED'
+                      ? 'Đã phân xử'
+                      : slaDaysLeft !== null && slaDaysLeft < 0
+                      ? `Quá hạn ${Math.abs(slaDaysLeft)} ngày`
+                      : `Còn ${slaDaysLeft ?? '—'} ngày`
+                  }`}
                 />
 
                 {/* N-Party Claims & Evidence Comparison */}
@@ -273,7 +428,7 @@ export const DisputesPage: React.FC = () => {
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-[#0F172A]">
-                              {p?.name ?? pid}
+                              {p?.name ?? pid} ({pid})
                             </span>
                             {isWinner ? (
                               <StatusPill label="Được công nhận nguồn" tone="success" />
@@ -282,8 +437,8 @@ export const DisputesPage: React.FC = () => {
                             )}
                           </div>
                           <p className="text-[#475569] text-[11px]">
-                            Ngày giới thiệu: {ref?.referredAt ? formatDateVn(ref.referredAt) : 'Chưa có'} · Chứng từ:{' '}
-                            {ref?.evidenceId ?? 'Chưa có'}
+                            Ngày giới thiệu: {ref?.referredAt ? formatDateVn(ref.referredAt) : 'Chưa có'}{' '}
+                            · Chứng từ: {ref?.evidenceId ?? 'Chưa có'}
                           </p>
                         </div>
                       );
@@ -295,12 +450,12 @@ export const DisputesPage: React.FC = () => {
                 {selectedDispute.disputeStatus !== 'DECIDED' ? (
                   currentRole.readOnly || !canDecideRole ? (
                     <LockedButton
-                      label="Chốt kết quả phân xử"
-                      reason="Chỉ Quản lý vận hành hoặc Trưởng dự án được chốt kết quả phân xử tranh chấp."
+                      label="Thẩm định / Chốt phân xử bị khóa"
+                      reason="Chỉ Anh Hữu (ACT-03) hoặc Trưởng dự án (ACT-12) được thẩm định & chốt phân xử."
                     />
                   ) : (
                     <form
-                      onSubmit={handleDecide}
+                      onSubmit={(e) => void handleDecide(e)}
                       className="space-y-3 pt-3 border-t border-[#E4EAF2]"
                     >
                       <SelectInput
@@ -310,46 +465,130 @@ export const DisputesPage: React.FC = () => {
                         onChange={(e) => setWinnerPartnerId(e.target.value)}
                         options={selectedDispute.claimPartnerIds.map((pid) => ({
                           value: pid,
-                          label: partnerMap[pid]?.name ?? pid,
+                          label: `${partnerMap[pid]?.name ?? pid} (${pid})`,
                         }))}
                       />
+                      <SelectInput
+                        label="Chứng từ căn cứ (tùy chọn)"
+                        value={decisionEvidenceId}
+                        onChange={(e) => setDecisionEvidenceId(e.target.value)}
+                        options={[
+                          { value: '', label: 'Dùng chứng từ của lượt giới thiệu' },
+                          ...evidences.map((ev) => ({
+                            value: ev.evidenceId,
+                            label: `${ev.evidenceId} — ${ev.title}`,
+                          })),
+                        ]}
+                      />
                       <TextareaInput
-                        label="Lý do phân xử"
+                        label="Lý do thẩm định / phân xử"
                         required
                         value={decisionReason}
                         onChange={(e) => setDecisionReason(e.target.value)}
                       />
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        className="w-full"
-                        icon={<Scale className="w-4 h-4" />}
-                      >
-                        Chốt phân xử & Mở khóa phí
-                      </Button>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busy}
+                          className="flex-1"
+                          icon={<ClipboardCheck className="w-4 h-4" />}
+                          onClick={() => void handleAssess()}
+                        >
+                          Thẩm định (ACT-03)
+                        </Button>
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          disabled={busy}
+                          className="flex-1"
+                          icon={<Scale className="w-4 h-4" />}
+                        >
+                          {busy ? 'Đang chốt...' : 'Chốt phân xử (APPROVE)'}
+                        </Button>
+                      </div>
                     </form>
                   )
                 ) : (
-                  <Callout tone="success" title="Đã chốt kết quả phân xử">
-                    <p>
-                      Đối tác được công nhận nguồn:{' '}
-                      <strong>
-                        {partnerMap[selectedDispute.winnerPartnerId ?? '']?.name ??
-                          selectedDispute.winnerPartnerId}
-                      </strong>
-                    </p>
-                    <p className="text-xs mt-1">
-                      Người phân xử: {resolveUserName(selectedDispute.assessedBy)} ({formatDateVn(selectedDispute.decidedAt)}) —{' '}
-                      {selectedDispute.decisionReason}
-                    </p>
-                  </Callout>
+                  <div className="space-y-3">
+                    <Callout tone="success" title="Đã chốt kết quả phân xử">
+                      <p>
+                        Đối tác được công nhận nguồn:{' '}
+                        <strong>
+                          {partnerMap[selectedDispute.winnerPartnerId ?? '']?.name ??
+                            selectedDispute.winnerPartnerId}
+                        </strong>
+                      </p>
+                      <p className="text-xs mt-1">
+                        Người phân xử: {resolveUserName(selectedDispute.assessedBy)} (
+                        {formatDateVn(selectedDispute.decidedAt)}) —{' '}
+                        {selectedDispute.decisionReason}
+                      </p>
+                    </Callout>
+
+                    {!currentRole.readOnly && (
+                      <div className="flex flex-wrap gap-2">
+                        {canTransferFee && selectedDispute.winnerPartnerId && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={busy}
+                            icon={<Banknote className="w-3.5 h-3.5" />}
+                            onClick={() => void handleTransferToCommercial()}
+                          >
+                            Chuyển nguồn sang Thương mại (UC-12 → UC-20)
+                          </Button>
+                        )}
+                        {canDecideRole && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={busy}
+                            icon={<RotateCcw className="w-3.5 h-3.5" />}
+                            onClick={() => setReopenOpen(true)}
+                          >
+                            Mở lại tranh chấp
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Decision History */}
+                {disputeDecisions.length > 0 && (
+                  <div className="pt-3 border-t border-[#E4EAF2] space-y-2">
+                    <h4 className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
+                      Lịch sử quyết định quy nguồn ({disputeDecisions.length})
+                    </h4>
+                    {disputeDecisions.map((ad) => (
+                      <div
+                        key={ad.decisionId}
+                        className="rounded-lg border border-[#E4EAF2] bg-[#F8FAFC] p-2.5 text-xs space-y-0.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono font-semibold text-[#1D5CE5]">
+                            {ad.decisionId} (v{ad.decisionVersion})
+                          </span>
+                          <span className="text-[#64748B] tabular-nums">
+                            {formatDateVn(ad.decidedAt)}
+                          </span>
+                        </div>
+                        <p className="text-[#0F172A]">
+                          Thắng nguồn: <strong>{ad.winnerPartnerId ?? ad.decision}</strong> · Người
+                          chốt: {resolveUserName(ad.decidedBy)}
+                        </p>
+                        <p className="text-[#475569]">{ad.reason}</p>
+                      </div>
+                    ))}
+                  </div>
                 )}
 
                 {/* Commercial Fee Handoff */}
                 <div className="pt-3 border-t border-[#E4EAF2] space-y-2">
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
-                      Khoản phí đối tác liên quan
+                      Khoản phí đối tác liên quan (UC-20)
                     </h4>
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1D5CE5]">
                       Thanh toán phí <ArrowRight className="w-3 h-3" />
@@ -357,7 +596,8 @@ export const DisputesPage: React.FC = () => {
                   </div>
                   {relatedCharges.length === 0 ? (
                     <p className="text-xs text-[#64748B]">
-                      Chưa phát sinh khoản phí trả đối tác cho ứng viên này.
+                      Chưa phát sinh khoản phí trả đối tác cho ứng viên này. Sau khi đạt D1 và chốt
+                      tranh chấp, bấm "Chuyển nguồn sang Thương mại" để tạo khoản phải trả.
                     </p>
                   ) : (
                     relatedCharges.map((ch) => (
@@ -367,7 +607,7 @@ export const DisputesPage: React.FC = () => {
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-semibold text-[#0F172A] tabular-nums">
-                            {ch.amount.toLocaleString('vi-VN')} VNĐ
+                            {ch.chargeId} · {ch.amount.toLocaleString('vi-VN')} VNĐ ({ch.counterpartyName})
                           </span>
                           <L3StatusPill status={ch.chargeStatus} />
                         </div>
@@ -394,24 +634,24 @@ export const DisputesPage: React.FC = () => {
       <Modal
         open={openModal}
         onClose={() => setOpenModal(false)}
-        title="Mở tranh chấp nguồn mới"
-        subtitle="Hệ thống tự động đặt hạn xử lý 7 ngày và tạm giữ các khoản phí trả đối tác liên quan."
+        title="Mở tranh chấp nguồn mới (UC-11)"
+        subtitle="Hệ thống tự động đặt hạn xử lý 7 ngày (SLA) và tạm giữ các khoản phí trả đối tác liên quan (ON_HOLD)."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setOpenModal(false)}>
+            <Button variant="secondary" disabled={busy} onClick={() => setOpenModal(false)}>
               Hủy
             </Button>
-            <Button variant="primary" onClick={handleOpenDispute}>
-              Mở tranh chấp & Tạm giữ phí
+            <Button variant="primary" disabled={busy} onClick={(e) => void handleOpenDispute(e)}>
+              {busy ? 'Đang mở...' : 'Mở tranh chấp & Tạm giữ phí'}
             </Button>
           </>
         }
       >
-        <form onSubmit={handleOpenDispute} className="space-y-3.5">
+        <form onSubmit={(e) => void handleOpenDispute(e)} className="space-y-3.5">
           <SelectInput
             label="Ứng viên tranh chấp"
             required
-            value={newPersonId}
+            value={effectiveNewPersonId}
             onChange={(e) => setNewPersonId(e.target.value)}
             options={persons.map((p) => ({
               value: p.personId,
@@ -421,17 +661,68 @@ export const DisputesPage: React.FC = () => {
           <SelectInput
             label="Đơn tuyển liên quan"
             required
-            value={newReqId}
+            value={effectiveNewReqId}
             onChange={(e) => setNewReqId(e.target.value)}
             options={requisitions.map((r) => ({
               value: r.requisitionId,
-              label: r.title,
+              label: `${r.code} — ${r.title}`,
             }))}
           />
-          <Callout tone="info" title="Các bên tham gia tranh chấp">
-            Hệ thống sẽ ghi nhận tranh chấp giữa{' '}
-            <strong>{partners.slice(0, 2).map((p) => p.name).join(' và ')}</strong>.
-          </Callout>
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-[#475569]">
+              Chọn các đối tác tham gia tranh chấp (tối thiểu 2):
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              {partners.map((p) => (
+                <label
+                  key={p.partnerId}
+                  className="flex items-center gap-2 p-2.5 rounded-lg border border-[#E4EAF2] cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={newPartnerIds.includes(p.partnerId)}
+                    onChange={() => togglePartnerInNew(p.partnerId)}
+                  />
+                  <span>
+                    {p.name} ({p.code})
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <TextInput
+            label="Lý do mở tranh chấp"
+            required
+            value={newReason}
+            onChange={(e) => setNewReason(e.target.value)}
+          />
+        </form>
+      </Modal>
+
+      {/* Modal: Reopen Dispute */}
+      <Modal
+        open={reopenOpen}
+        onClose={() => setReopenOpen(false)}
+        title={`Mở lại tranh chấp — ${selectedDispute?.disputeId ?? ''}`}
+        subtitle="Yêu cầu phê duyệt và ghi nhật ký kiểm toán khi mở lại vụ đã DECIDED."
+        footer={
+          <>
+            <Button variant="secondary" disabled={busy} onClick={() => setReopenOpen(false)}>
+              Hủy
+            </Button>
+            <Button variant="primary" disabled={busy} onClick={(e) => void handleReopen(e)}>
+              {busy ? 'Đang mở lại...' : 'Xác nhận mở lại'}
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={(e) => void handleReopen(e)} className="space-y-3">
+          <TextareaInput
+            label="Lý do mở lại tranh chấp"
+            required
+            value={reopenReason}
+            onChange={(e) => setReopenReason(e.target.value)}
+          />
         </form>
       </Modal>
 
