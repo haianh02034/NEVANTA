@@ -1,5 +1,15 @@
 import React, { useState, useMemo } from 'react';
-import { Plus, CheckCircle2, AlertTriangle, FileDiff, PauseCircle, UserX } from 'lucide-react';
+import {
+  Plus,
+  CheckCircle2,
+  AlertTriangle,
+  FileDiff,
+  PauseCircle,
+  PlayCircle,
+  XCircle,
+  UserX,
+  Send,
+} from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import { PageHeader } from '../../components/layout';
 import { resolveUserName } from '../../utils/displayNames';
@@ -31,6 +41,16 @@ const formatDateVn = (iso?: string): string => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 };
 
+const ALL_DRAFT_FIELDS = [
+  { key: 'title', label: 'Tiêu đề vị trí (title)' },
+  { key: 'salaryRange', label: 'Khung lương hiển thị (salaryRange)' },
+  { key: 'shiftPattern', label: 'Ca làm việc (shiftPattern)' },
+  { key: 'requirements', label: 'Yêu cầu ứng viên (requirements)' },
+  { key: 'benefits', label: 'Quyền lợi (benefits)' },
+  { key: 'location', label: 'Địa điểm làm việc (location)' },
+  { key: 'internalNotes', label: 'Ghi chú nội bộ (internalNotes — BỊ CHẶN CRM-03)' },
+];
+
 export const JdManagementPage: React.FC = () => {
   const {
     currentRole,
@@ -39,26 +59,51 @@ export const JdManagementPage: React.FC = () => {
     requisitions,
     jdVersions,
     webPublications,
+    publicationDrafts,
     confirmJdVersion,
     createJdVersion,
     toggleRequisitionStatus,
+    createPublicationDraft,
   } = useNevantaStore();
 
   const [activeTab, setActiveTab] = useState<'versions' | 'web_split'>('versions');
-  const [selectedJdId, setSelectedJdId] = useState<string>(jdVersions[0]?.jdVersionId ?? '');
+  const [selectedJdId, setSelectedJdId] = useState<string>('');
   const [createOpen, setCreateOpen] = useState(false);
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   // Create JD version modal state
-  const [newReqId, setNewReqId] = useState(requisitions[0]?.requisitionId ?? '');
+  const [newReqId, setNewReqId] = useState('');
   const [newTitleVi, setNewTitleVi] = useState('Công nhân Vận hành Dây chuyền SMT (Ca ngày/đêm)');
   const [newTitleEn, setNewTitleEn] = useState('SMT Production Line Operator (Day/Night Shift)');
   const [newSalary, setNewSalary] = useState('10.0 - 13.5 triệu VND');
   const [newShift, setNewShift] = useState('Ca 12h luân phiên, hỗ trợ ăn ca & xe đưa đón');
+  const [newReqsText, setNewReqsText] = useState(
+    'Tốt nghiệp THPT trở lên\nSức khỏe tốt, sẵn sàng đi ca\nKhông yêu cầu kinh nghiệm'
+  );
+  const [newBenefitsText, setNewBenefitsText] = useState(
+    'BHXH đầy đủ từ tháng đầu\nXe đưa đón tuyến Hải Phòng\nThưởng chuyên cần 1.2M'
+  );
   const [newInternalNotes, setNewInternalNotes] = useState(
     'Ghi chú nội bộ: Ưu tiên ứng viên từng làm tại KCN VSIP, áp dụng mức phí theo phụ lục hợp đồng hiện hành.'
   );
-  const [newSummary, setNewSummary] = useState('Cập nhật phụ cấp chuyên cần & ca đêm theo đề xuất khách hàng.');
+  const [newSummary, setNewSummary] = useState(
+    'Cập nhật phụ cấp chuyên cần & ca đêm theo đề xuất khách hàng.'
+  );
+
+  // Create Publication Draft state (UC-03)
+  const [selectedFields, setSelectedFields] = useState<string[]>([
+    'title',
+    'salaryRange',
+    'shiftPattern',
+    'requirements',
+    'benefits',
+    'location',
+  ]);
+  const [draftNote, setDraftNote] = useState('Tách bản nháp công bố chuẩn từ JD đã xác nhận.');
+
+  const effectiveNewReqId = newReqId || requisitions[0]?.requisitionId || '';
 
   const reqMap = useMemo(
     () => Object.fromEntries(requisitions.map((r) => [r.requisitionId, r])),
@@ -92,34 +137,110 @@ export const JdManagementPage: React.FC = () => {
     ? webPublications.find((p) => p.requisitionId === selectedJd.requisitionId)
     : undefined;
 
+  const jdDrafts = useMemo(
+    () =>
+      selectedJd
+        ? publicationDrafts.filter((d) => d.jdVersionId === selectedJd.jdVersionId)
+        : [],
+    [publicationDrafts, selectedJd]
+  );
+
   const isMakerViolation = selectedJd ? selectedJd.createdBy === currentRole.userId : false;
   const canConfirmRole =
     currentRole.roleId === 'ACT-03' || (currentRole.roleId === 'ACT-12' && act03Absent);
 
-  const handleConfirm = () => {
-    if (!selectedJd) return;
-    const res = confirmJdVersion(selectedJd.jdVersionId);
-    setToast({ ok: res.ok, text: res.message });
+  const handleToggleAbsent = async () => {
+    setBusy(true);
+    try {
+      const res = await setAct03Absent(!act03Absent);
+      setToast({ ok: res.ok, text: res.message });
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleCreateJd = (e: React.FormEvent) => {
-    e.preventDefault();
-    const res = createJdVersion({
-      requisitionId: newReqId,
-      titleVi: newTitleVi,
-      titleEn: newTitleEn,
-      salaryRange: newSalary,
-      shiftPattern: newShift,
-      requirements: ['Tốt nghiệp THPT trở lên', 'Sức khỏe tốt, sẵn sàng đi ca', 'Không yêu cầu kinh nghiệm'],
-      benefits: ['BHXH đầy đủ từ tháng đầu', 'Xe đưa đón tuyến Hải Phòng', 'Thưởng chuyên cần 1.2M'],
-      internalNotes: newInternalNotes,
-      changeSummary: newSummary,
-    });
-    setToast({ ok: res.ok, text: res.message });
-    if (res.ok && res.data) {
-      setSelectedJdId(res.data.jdVersionId);
-      setCreateOpen(false);
+  const handleConfirm = async () => {
+    if (!selectedJd) return;
+    setBusy(true);
+    try {
+      const res = await confirmJdVersion(selectedJd.jdVersionId);
+      setToast({ ok: res.ok, text: res.message });
+    } finally {
+      setBusy(false);
     }
+  };
+
+  const handleCreateJd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!effectiveNewReqId) {
+      setToast({ ok: false, text: 'Chưa có đơn tuyển dụng để lập JD.' });
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await createJdVersion({
+        requisitionId: effectiveNewReqId,
+        titleVi: newTitleVi,
+        titleEn: newTitleEn,
+        salaryRange: newSalary,
+        shiftPattern: newShift,
+        requirements: newReqsText
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        benefits: newBenefitsText
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        internalNotes: newInternalNotes,
+        changeSummary: newSummary,
+      });
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok && res.data) {
+        setSelectedJdId(res.data.jdVersionId);
+        setCreateOpen(false);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleReqStatus = async (
+    requisitionId: string,
+    status: 'OPEN' | 'PAUSED' | 'CLOSED'
+  ) => {
+    setBusy(true);
+    try {
+      const res = await toggleRequisitionStatus(requisitionId, status);
+      setToast({ ok: res.ok, text: res.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreatePublicationDraft = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedJd) return;
+    setBusy(true);
+    try {
+      const res = await createPublicationDraft(selectedJd.jdVersionId, selectedFields, {
+        title_vi: selectedJd.titleVi,
+        title_en: selectedJd.titleEn,
+        salary_range: selectedJd.salaryRange,
+        shift_pattern: selectedJd.shiftPattern,
+        note: draftNote,
+      });
+      setToast({ ok: res.ok, text: res.message });
+      if (res.ok) setDraftOpen(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleDraftField = (key: string) => {
+    setSelectedFields((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
+    );
   };
 
   const stepperSteps: StepItem[] = useMemo(() => {
@@ -136,8 +257,8 @@ export const JdManagementPage: React.FC = () => {
         id: 'pending',
         title: 'Trình Quản lý Vận hành xác nhận',
         subtitle: act03Absent
-          ? 'Quản lý Vận hành đang vắng mặt → tự động chuyển Trưởng dự án duyệt thay'
-          : 'Xác nhận trực tiếp, không qua bước trung gian',
+          ? 'Quản lý Vận hành đang vắng mặt → tự động chuyển Trưởng dự án duyệt thay (A01-4)'
+          : 'Xác nhận trực tiếp bởi Anh Hữu (A01-3)',
         state:
           st === 'PENDING_CONFIRMATION' ? 'current' : st === 'DRAFT' ? 'pending' : 'done',
       },
@@ -148,17 +269,12 @@ export const JdManagementPage: React.FC = () => {
           ? `Xác nhận bởi ${resolveUserName(selectedJd.confirmedBy)}`
           : 'Chờ xác nhận',
         timestamp: selectedJd.confirmedAt ? formatDateVn(selectedJd.confirmedAt) : undefined,
-        state:
-          st === 'CONFIRMED'
-            ? 'done'
-            : st === 'SUPERSEDED'
-            ? 'done'
-            : 'locked',
+        state: st === 'CONFIRMED' || st === 'SUPERSEDED' ? 'done' : 'locked',
       },
       {
         id: 'superseded',
         title: 'Đã thay thế bởi bản mới',
-        subtitle: 'Giữ nguyên lịch sử cho các hồ sơ đã nộp theo phiên bản cũ',
+        subtitle: 'Giữ nguyên lịch sử cho các hồ sơ đã nộp theo phiên bản cũ (UC-08)',
         state: st === 'SUPERSEDED' ? 'done' : 'pending',
       },
     ];
@@ -168,24 +284,25 @@ export const JdManagementPage: React.FC = () => {
     <div className="space-y-5">
       <PageHeader
         title="Quản lý Mô tả Công việc"
-        subtitle="Tạo, so sánh và xác nhận phiên bản mô tả công việc trước khi công bố lên Website."
+        subtitle="Tạo, so sánh, xác nhận phiên bản JD và tách bản nháp công khai trước khi xuất bản Website."
         badge={
           act03Absent
-            ? { label: 'Quản lý Vận hành vắng → Trưởng dự án duyệt thay', tone: 'warning' }
-            : { label: 'Quy trình chuẩn: Quản lý Vận hành duyệt trực tiếp', tone: 'info' }
+            ? { label: 'ACT-03 vắng mặt → Trưởng dự án duyệt thay (A01-4)', tone: 'warning' }
+            : { label: 'Quy trình chuẩn: Anh Hữu (ACT-03) duyệt trực tiếp (A01-3)', tone: 'info' }
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="secondary"
+              disabled={busy}
               icon={<UserX className="w-3.5 h-3.5" />}
-              onClick={() => setAct03Absent(!act03Absent)}
+              onClick={() => void handleToggleAbsent()}
             >
               {act03Absent ? 'Tắt chế độ duyệt thay' : 'Bật chế độ duyệt thay khi vắng'}
             </Button>
             <Button
               variant="primary"
-              disabled={currentRole.readOnly}
+              disabled={currentRole.readOnly || busy}
               icon={<Plus className="w-4 h-4" />}
               onClick={() => setCreateOpen(true)}
             >
@@ -204,8 +321,8 @@ export const JdManagementPage: React.FC = () => {
               { id: 'versions', label: 'Phiên bản JD & Duyệt', count: jdVersions.length },
               {
                 id: 'web_split',
-                label: 'Kiểm tra bản đăng Website',
-                count: webPublications.length,
+                label: 'Tách bản nháp Website (UC-03)',
+                count: publicationDrafts.length + webPublications.length,
               },
             ]}
           />
@@ -226,7 +343,7 @@ export const JdManagementPage: React.FC = () => {
                   <div>
                     <p className="font-semibold text-[#0F172A]">{j.titleVi}</p>
                     <p className="text-xs text-[#64748B]">
-                      {reqMap[j.requisitionId]?.title ?? 'Đơn tuyển dụng'}
+                      {reqMap[j.requisitionId]?.title ?? j.requisitionId}
                     </p>
                   </div>
                 ),
@@ -268,7 +385,7 @@ export const JdManagementPage: React.FC = () => {
               title={
                 activeTab === 'versions'
                   ? `Chi tiết JD v${selectedJd.versionNumber} — ${selectedJd.titleVi}`
-                  : `Bản công khai Website — ${selectedJd.titleVi}`
+                  : `Tách bản nháp Website — ${selectedJd.titleVi}`
               }
               subtitle={`Người tạo: ${resolveUserName(selectedJd.createdBy)} · Đơn tuyển: ${selectedReq?.title ?? selectedReq?.code ?? selectedJd.requisitionId}`}
               right={<L3StatusPill status={selectedJd.lifecycleStatus} />}
@@ -310,7 +427,7 @@ export const JdManagementPage: React.FC = () => {
                   )}
 
                   <Callout tone="warning" title="Ghi chú nội bộ (Không hiển thị trên Website)">
-                    {selectedJd.internalNotes}
+                    {selectedJd.internalNotes || 'Không có ghi chú nội bộ.'}
                   </Callout>
 
                   {/* Confirmation CTA with Maker-Checker guard */}
@@ -324,7 +441,7 @@ export const JdManagementPage: React.FC = () => {
                       ) : isMakerViolation ? (
                         <LockedButton
                           label="Không thể tự xác nhận"
-                          reason={`Người tạo (${resolveUserName(selectedJd.createdBy)}) không được tự duyệt phiên bản do mình lập.`}
+                          reason={`Người tạo (${resolveUserName(selectedJd.createdBy)}) không được tự duyệt phiên bản do mình lập (Maker-Checker).`}
                         />
                       ) : !canConfirmRole ? (
                         <LockedButton
@@ -335,54 +452,88 @@ export const JdManagementPage: React.FC = () => {
                           }
                           reason={
                             act03Absent
-                              ? 'Quản lý Vận hành đang vắng mặt: hãy chuyển sang vai trò Trưởng dự án để duyệt thay.'
-                              : 'Hãy chuyển sang vai trò Quản lý Vận hành (Anh Hữu) để xác nhận trực tiếp.'
+                              ? 'Quản lý Vận hành đang vắng mặt: hãy chuyển sang vai trò Trưởng dự án (ACT-12) để duyệt thay.'
+                              : 'Hãy chuyển sang vai trò Anh Hữu (ACT-03) để xác nhận trực tiếp.'
                           }
                         />
                       ) : (
                         <Button
                           variant="primary"
                           className="w-full"
+                          disabled={busy}
                           icon={<CheckCircle2 className="w-4 h-4" />}
-                          onClick={handleConfirm}
+                          onClick={() => void handleConfirm()}
                         >
-                          {currentRole.roleId === 'ACT-03'
-                            ? 'Xác nhận JD trực tiếp'
-                            : 'Phê duyệt thay (Trưởng dự án)'}
+                          {busy
+                            ? 'Đang xác nhận...'
+                            : currentRole.roleId === 'ACT-03'
+                            ? 'Xác nhận JD trực tiếp (ACT-03)'
+                            : 'Phê duyệt thay (Trưởng dự án ACT-12)'}
                         </Button>
                       )}
                     </div>
                   )}
 
-                  {/* Cascade Pause/Close Warning */}
-                  {selectedReq && !currentRole.readOnly && selectedReq.status === 'OPEN' && (
+                  {/* Cascade Pause/Close/Reopen Requisition */}
+                  {selectedReq && !currentRole.readOnly && (
                     <div className="pt-3 border-t border-[#E4EAF2] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex items-start gap-2 text-xs text-[#92400E]">
                         <AlertTriangle className="w-4 h-4 shrink-0 text-[#A16207] mt-0.5" />
                         <span>
-                          Tạm dừng đơn <strong>{selectedReq.title}</strong> sẽ tự động gỡ tin đăng
-                          Website và đóng phân bổ cho đối tác tuyển dụng.
+                          Tạm dừng hoặc đóng đơn <strong>{selectedReq.title}</strong> sẽ tự động
+                          thu hồi tin đăng Website và đóng toàn bộ phân bổ đối tác VMS.
                         </span>
                       </div>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        icon={<PauseCircle className="w-3.5 h-3.5" />}
-                        onClick={() => {
-                          const res = toggleRequisitionStatus(selectedReq.requisitionId, 'PAUSED');
-                          setToast({ ok: res.ok, text: res.message });
-                        }}
-                      >
-                        Tạm dừng đơn
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {selectedReq.status !== 'OPEN' && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={busy}
+                            icon={<PlayCircle className="w-3.5 h-3.5" />}
+                            onClick={() =>
+                              void handleToggleReqStatus(selectedReq.requisitionId, 'OPEN')
+                            }
+                          >
+                            Mở lại đơn
+                          </Button>
+                        )}
+                        {selectedReq.status === 'OPEN' && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={busy}
+                            icon={<PauseCircle className="w-3.5 h-3.5" />}
+                            onClick={() =>
+                              void handleToggleReqStatus(selectedReq.requisitionId, 'PAUSED')
+                            }
+                          >
+                            Tạm dừng đơn
+                          </Button>
+                        )}
+                        {selectedReq.status !== 'CLOSED' && (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            disabled={busy}
+                            icon={<XCircle className="w-3.5 h-3.5" />}
+                            onClick={() =>
+                              void handleToggleReqStatus(selectedReq.requisitionId, 'CLOSED')
+                            }
+                          >
+                            Đóng đơn
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </>
               ) : (
                 <div className="space-y-4">
-                  <Callout tone="info" title="Quy tắc công khai tin tuyển dụng">
-                    Chỉ bản mô tả công việc đã được xác nhận mới được đăng lên Website. Toàn bộ
-                    thông tin nội bộ (mức phí, ghi chú khách hàng) sẽ được ẩn tự động.
+                  <Callout tone="info" title="Quy tắc tách bản nháp công khai (UC-03 / CRM-03)">
+                    Chỉ phiên bản JD ở trạng thái <strong>CONFIRMED</strong> mới được tách bản nháp
+                    công bố. Trường nội bộ (<code>internalNotes</code>, <code>feeValue</code>,{' '}
+                    <code>customerRate</code>) bị chặn ở cả giao diện và máy chủ DB.
                   </Callout>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -395,11 +546,46 @@ export const JdManagementPage: React.FC = () => {
                     </div>
                     <div className="rounded-lg border border-[#FECDD3] bg-[#FEECEE]/60 p-3.5 space-y-1.5 text-xs">
                       <p className="font-bold text-[#C92A3E]">Thông tin nội bộ (Tự động ẩn)</p>
-                      <p>• Ghi chú nội bộ: {selectedJd.internalNotes}</p>
+                      <p>• Ghi chú nội bộ: {selectedJd.internalNotes || '—'}</p>
                       <p>• Mã phụ lục hợp đồng & mức phí dịch vụ</p>
                       <p>• Thông tin liên hệ riêng của khách hàng</p>
                     </div>
                   </div>
+
+                  {!currentRole.readOnly && (
+                    <Button
+                      variant="primary"
+                      disabled={busy}
+                      icon={<Send className="w-4 h-4" />}
+                      onClick={() => setDraftOpen(true)}
+                    >
+                      Tách bản nháp công bố (createPublicationDraft)
+                    </Button>
+                  )}
+
+                  {jdDrafts.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
+                        Bản nháp đã tách từ JD này ({jdDrafts.length})
+                      </p>
+                      {jdDrafts.map((dft) => (
+                        <div
+                          key={dft.draftId}
+                          className="rounded-lg border border-[#E4EAF2] bg-[#F8FAFC] p-3 text-xs space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono font-semibold text-[#1D5CE5]">
+                              {dft.draftId}
+                            </span>
+                            <L3StatusPill status={dft.draftStatus} />
+                          </div>
+                          <p className="text-[#475569]">
+                            Trường cho phép: {dft.allowedFields.join(', ')}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   {linkedPublication && (
                     <div className="rounded-lg border border-[#E4EAF2] p-3.5 flex items-center justify-between">
@@ -455,24 +641,24 @@ export const JdManagementPage: React.FC = () => {
         size="lg"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setCreateOpen(false)}>
+            <Button variant="secondary" disabled={busy} onClick={() => setCreateOpen(false)}>
               Hủy
             </Button>
-            <Button variant="primary" onClick={handleCreateJd}>
-              Lưu & Trình xác nhận
+            <Button variant="primary" disabled={busy} onClick={(e) => void handleCreateJd(e)}>
+              {busy ? 'Đang lưu...' : 'Lưu & Trình xác nhận'}
             </Button>
           </>
         }
       >
-        <form onSubmit={handleCreateJd} className="space-y-3.5">
+        <form onSubmit={(e) => void handleCreateJd(e)} className="space-y-3.5">
           <SelectInput
             label="Đơn tuyển"
             required
-            value={newReqId}
+            value={effectiveNewReqId}
             onChange={(e) => setNewReqId(e.target.value)}
             options={requisitions.map((r) => ({
               value: r.requisitionId,
-              label: r.title,
+              label: `${r.code} — ${r.title}`,
             }))}
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -501,6 +687,18 @@ export const JdManagementPage: React.FC = () => {
               onChange={(e) => setNewShift(e.target.value)}
             />
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <TextareaInput
+              label="Yêu cầu công việc (mỗi dòng 1 ý)"
+              value={newReqsText}
+              onChange={(e) => setNewReqsText(e.target.value)}
+            />
+            <TextareaInput
+              label="Quyền lợi (mỗi dòng 1 ý)"
+              value={newBenefitsText}
+              onChange={(e) => setNewBenefitsText(e.target.value)}
+            />
+          </div>
           <TextareaInput
             label="Tóm tắt thay đổi so với phiên bản trước"
             required
@@ -511,6 +709,64 @@ export const JdManagementPage: React.FC = () => {
             label="Ghi chú nội bộ (Tự động ẩn khỏi Website công khai)"
             value={newInternalNotes}
             onChange={(e) => setNewInternalNotes(e.target.value)}
+          />
+        </form>
+      </Modal>
+
+      {/* Modal: Create Publication Draft (UC-03) */}
+      <Modal
+        open={draftOpen}
+        onClose={() => setDraftOpen(false)}
+        title={`Tách bản nháp công bố — ${selectedJd?.jdVersionId ?? ''}`}
+        subtitle="Chọn các trường công khai hợp lệ. Hệ thống tự động chặn trường nội bộ."
+        footer={
+          <>
+            <Button variant="secondary" disabled={busy} onClick={() => setDraftOpen(false)}>
+              Hủy
+            </Button>
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={(e) => void handleCreatePublicationDraft(e)}
+            >
+              {busy ? 'Đang tách...' : 'Tạo bản nháp công bố'}
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={(e) => void handleCreatePublicationDraft(e)} className="space-y-3">
+          {selectedJd && selectedJd.lifecycleStatus !== 'CONFIRMED' && (
+            <Callout tone="warning" title="JD chưa ở trạng thái CONFIRMED">
+              JD đang ở trạng thái {selectedJd.lifecycleStatus}. Máy chủ sẽ từ chối tách bản nháp
+              nếu JD chưa được xác nhận.
+            </Callout>
+          )}
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-[#475569]">Danh sách trường đưa lên Web:</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              {ALL_DRAFT_FIELDS.map((f) => (
+                <label
+                  key={f.key}
+                  className={`flex items-center gap-2 p-2.5 rounded-lg border cursor-pointer ${
+                    f.key === 'internalNotes'
+                      ? 'border-[#FECDD3] bg-[#FEECEE]/50 text-[#C92A3E]'
+                      : 'border-[#E4EAF2] bg-white text-[#0F172A]'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedFields.includes(f.key)}
+                    onChange={() => toggleDraftField(f.key)}
+                  />
+                  <span>{f.label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <TextareaInput
+            label="Ghi chú chuyển biên tập Website"
+            value={draftNote}
+            onChange={(e) => setDraftNote(e.target.value)}
           />
         </form>
       </Modal>
