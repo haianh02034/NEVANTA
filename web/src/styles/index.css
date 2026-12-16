@@ -86,6 +86,76 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Machin-inspired Public Portal Typography, Animations & Tokens */
+html {
+  scroll-behavior: smooth;
+}
+
+.font-machin {
+  font-family: 'DM Sans', 'Be Vietnam Pro', 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+.font-machin-mono {
+  font-family: 'DM Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Machin Framer appearEffect: y: 30px -> 0, opacity: 0 -> 1, 0.6s cubic-bezier(0.44, 0, 0.56, 1) */
+.machin-reveal {
+  opacity: 0;
+  transform: translateY(30px);
+  transition:
+    opacity 0.6s cubic-bezier(0.44, 0, 0.56, 1),
+    transform 0.6s cubic-bezier(0.44, 0, 0.56, 1);
+  will-change: opacity, transform;
+}
+
+.machin-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.machin-reveal-fade {
+  opacity: 0;
+  transition: opacity 0.6s cubic-bezier(0.44, 0, 0.56, 1);
+}
+
+.machin-reveal-fade.is-visible {
+  opacity: 1;
+}
+
+/* Machin button arrow micro-interaction */
+.machin-btn-arrow svg {
+  transition: transform 0.25s cubic-bezier(0.44, 0, 0.56, 1);
+}
+
+.machin-btn-arrow:hover svg {
+  transform: translateX(4px);
+}
+
+.machin-btn-arrow-up:hover svg {
+  transform: translate(2px, -2px);
+}
+
+/* Subtle continuous industrial marquee */
+@keyframes machin-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.machin-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: machin-marquee 28s linear infinite;
+}
+
+.machin-marquee-track:hover {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
