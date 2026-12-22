@@ -9,8 +9,6 @@ import {
   Building2,
   Copy,
   RefreshCw,
-  Upload,
-  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
@@ -32,10 +30,6 @@ const formatDateVn = (iso?: string): string => {
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 };
-
-const ALLOWED_CV_EXTS = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'];
-const MAX_CV_BYTES = 5 * 1024 * 1024;
-const EICAR_SIG = 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE';
 
 /** Machin-style onInView Reveal (opacity 0->1, y 30->0, 0.6s cubic-bezier(0.44,0,0.56,1)) */
 const Reveal: React.FC<{
@@ -111,13 +105,6 @@ export const CareersPortalPage: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [cccdLast4, setCccdLast4] = useState('');
   const [area, setArea] = useState('Hải Phòng');
-  const [fileMeta, setFileMeta] = useState<{
-    fileName?: string;
-    sizeBytes?: number;
-    sampleText?: string;
-  }>({});
-  const [fileError, setFileError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const applySectionRef = useRef<HTMLElement | null>(null);
 
   const [consentGranted, setConsentGranted] = useState(false);
@@ -156,57 +143,6 @@ export const CareersPortalPage: React.FC = () => {
     return `idem-${selectedJob.publicationId}-${digits}`;
   }, [customIdemKey, phone, selectedJob]);
 
-  const validateFileClient = (meta: {
-    fileName?: string;
-    sizeBytes?: number;
-    sampleText?: string;
-  }): string | null => {
-    if (!meta.fileName) return null;
-    const ext = meta.fileName.split('.').pop()?.toLowerCase() ?? '';
-    if (!ALLOWED_CV_EXTS.includes(ext)) {
-      return isVi
-        ? `Định dạng .${ext || '?'} không được hỗ trợ (chỉ nhận PDF, DOC, DOCX, JPG, PNG).`
-        : `File extension .${ext || '?'} is not supported (PDF, DOC, DOCX, JPG, PNG only).`;
-    }
-    if ((meta.sizeBytes ?? 0) > MAX_CV_BYTES) {
-      return isVi
-        ? 'Dung lượng tệp vượt quá giới hạn tối đa 5MB.'
-        : 'File size exceeds the 5MB limit.';
-    }
-    if (
-      (meta.sampleText ?? '').toUpperCase().includes(EICAR_SIG) ||
-      meta.fileName.toLowerCase().includes('eicar')
-    ) {
-      return isVi
-        ? 'Phát hiện chữ ký mã độc thử nghiệm (EICAR) — từ chối tiếp nhận tệp.'
-        : 'EICAR test malware signature detected — file rejected.';
-    }
-    return null;
-  };
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    let sampleText = '';
-    try {
-      const slice = file.slice(0, 4096);
-      sampleText = await slice.text();
-    } catch {
-      sampleText = '';
-    }
-    const nextMeta = {
-      fileName: file.name,
-      sizeBytes: file.size,
-      sampleText,
-    };
-    const err = validateFileClient(nextMeta);
-    setFileMeta(nextMeta);
-    setFileError(err);
-    if (err) {
-      setToast({ ok: false, text: err });
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedJob) return;
@@ -220,13 +156,6 @@ export const CareersPortalPage: React.FC = () => {
       return;
     }
 
-    const err = validateFileClient(fileMeta);
-    if (err) {
-      setFileError(err);
-      setToast({ ok: false, text: err });
-      return;
-    }
-
     setBusy(true);
     try {
       const res = await submitPublicApplication({
@@ -237,7 +166,6 @@ export const CareersPortalPage: React.FC = () => {
         idempotencyKey: customIdemKey.trim() || undefined,
         locale,
         noticeVersion: 'I18-v1.0',
-        fileMeta: fileMeta.fileName ? fileMeta : undefined,
       });
 
       setToast({ ok: res.ok, text: res.message });
@@ -260,9 +188,6 @@ export const CareersPortalPage: React.FC = () => {
     setFullName('');
     setPhone('');
     setCccdLast4('');
-    setFileMeta({});
-    setFileError(null);
-    if (fileInputRef.current) fileInputRef.current.value = '';
     setConsentGranted(false);
     setCustomIdemKey('');
     setReceipt(null);
@@ -1018,44 +943,11 @@ export const CareersPortalPage: React.FC = () => {
                       />
                     </div>
 
-                    {/* Real File Upload + Safety Validation (<=5MB, ext, EICAR check) */}
-                    <div className="space-y-2">
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.txt"
-                        onChange={(e) => void handleFileChange(e)}
-                        className="hidden"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className={`w-full border border-dashed px-5 py-4 text-center cursor-pointer transition-colors ${
-                          fileError
-                            ? 'border-[#C92A3E] bg-[#FEECEE]/60'
-                            : 'border-[#E4E4E4] bg-[#F6F6F6] hover:bg-[#FFFFFF] hover:border-[#064FBC]'
-                        }`}
-                      >
-                        <Upload className="w-5 h-5 mx-auto text-[#064FBC] mb-1.5" />
-                        <p className="text-[13px] font-semibold text-[#1B1B1B]">
-                          {fileMeta.fileName
-                            ? `${isVi ? 'Đã chọn tệp:' : 'Selected:'} ${fileMeta.fileName} (${Math.max(1, Math.round((fileMeta.sizeBytes ?? 0) / 1024))} KB)`
-                            : isVi
-                            ? 'Tải lên CV / Chứng chỉ nghề (PDF, DOC, DOCX, JPG, PNG ≤ 5MB)'
-                            : 'Upload CV / Skill Certificate (PDF, DOC, DOCX, JPG, PNG ≤ 5MB)'}
-                        </p>
-                        <p className="text-[11.5px] text-[#666666] mt-1">
-                          {isVi
-                            ? 'Kiểm tra định dạng, dung lượng ≤ 5MB và quét chữ ký mã độc EICAR tự động.'
-                            : 'Validates format, size ≤ 5MB and scans for EICAR malware signature.'}
-                        </p>
-                      </button>
-                      {fileError && (
-                        <div className="flex items-center gap-1.5 text-xs text-[#C92A3E] font-medium">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                          <span>{fileError}</span>
-                        </div>
-                      )}
+                    {/* CV attachment temporarily disabled until server-side cv-vault storage is live */}
+                    <div className="border border-[#E4E4E4] bg-[#F6F6F6] px-4 py-3 text-[12.5px] text-[#4A4A4A] leading-relaxed">
+                      {isVi
+                        ? 'Hồ sơ giấy tờ & chứng chỉ nghề (nếu có) sẽ được chuyên viên tuyển dụng hướng dẫn bổ sung trực tiếp khi xác nhận lịch phỏng vấn.'
+                        : 'Supporting documents and skill certificates (if any) will be collected directly by our recruitment specialist upon interview confirmation.'}
                     </div>
 
                     <TextInput
