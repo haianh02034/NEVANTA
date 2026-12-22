@@ -18,9 +18,23 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..', '..');
 const seedFilePath = resolve(repoRoot, 'supabase', 'seed.sql');
 
-const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://cqhdivxbfupocoidmjqx.supabase.co').replace(/\/+$/, '');
+const BLOCKED_PROD_PROJECT_REF = 'cqhdivxbfupocoidmjqx';
+const SUPABASE_URL = (process.env.SUPABASE_URL || 'http://127.0.0.1:54321').replace(/\/+$/, '');
 const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const UAT_PASSWORD = process.env.UAT_USER_PASSWORD;
+
+let parsedUrl;
+try {
+  parsedUrl = new URL(SUPABASE_URL);
+} catch {
+  console.error(`[SAFETY GUARD] Invalid SUPABASE_URL: ${SUPABASE_URL}`);
+  process.exit(1);
+}
+const isLocalHost = parsedUrl.hostname === '127.0.0.1' || parsedUrl.hostname === 'localhost';
+if (!isLocalHost || SUPABASE_URL.toLowerCase().includes(BLOCKED_PROD_PROJECT_REF)) {
+  console.error(`[SAFETY GUARD] Refusing to run provision-uat-auth.mjs against non-local host (${SUPABASE_URL}). Only 127.0.0.1/localhost is permitted.`);
+  process.exit(1);
+}
 
 if (!SERVICE_ROLE_KEY || !SERVICE_ROLE_KEY.trim()) {
   console.error('[ERROR] Missing required environment variable: SUPABASE_SERVICE_ROLE_KEY');
@@ -114,16 +128,7 @@ async function ensureAuthUser(existingByEmail, u) {
 async function main() {
   const skipSeed = process.argv.includes('--skip-seed');
 
-  if (!skipSeed && existsSync(seedFilePath)) {
-    console.log('[1/3] Applying supabase/seed.sql idempotently to remote database...');
-    execFileSync('supabase', ['db', 'query', '--remote', '--file', seedFilePath, '--yes'], {
-      cwd: repoRoot,
-      stdio: 'inherit',
-      shell: process.platform === 'win32',
-    });
-  } else {
-    console.log('[1/3] Skipping seed.sql execution (--skip-seed or file missing).');
-  }
+  console.log('[1/3] Local-only mode: apply seed.sql via `supabase db reset` (never `--remote`).');
 
   console.log('[2/3] Provisioning Supabase Auth accounts for ACT-01..ACT-17...');
   const existingUsers = await listAllAuthUsers();

@@ -43,21 +43,10 @@ test.describe('NEVANTA L3 End-to-End UAT Browser Suite (Playwright)', () => {
     await page.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/i }).click();
     await expect(page.getByText(/I18|đồng ý/i).first()).toBeVisible();
 
-    // Upload EICAR test file -> rejected client-side
-    const fileInput = page.locator('input[type="file"]');
-    await fileInput.setInputFiles({
-      name: 'eicar-cv.pdf',
-      mimeType: 'application/pdf',
-      buffer: Buffer.from('X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'),
-    });
-    await expect(page.getByText(/EICAR/i).first()).toBeVisible();
+    // CV file input is intentionally removed until server-side cv-vault storage is live
+    await expect(page.locator('input[type="file"]')).toHaveCount(0);
 
-    // Replace with clean valid CV file + check I18 consent -> submit -> receipt_id issued
-    await fileInput.setInputFiles({
-      name: 'valid-cv.pdf',
-      mimeType: 'application/pdf',
-      buffer: Buffer.from('Clean candidate resume content for NEVANTA UAT'),
-    });
+    // Check I18 consent -> submit -> receipt_id issued
     await page.locator('form input[type="checkbox"]').check();
     await page.getByRole('button', { name: /Gửi hồ sơ ứng tuyển/i }).click();
 
@@ -195,8 +184,12 @@ test.describe('NEVANTA L3 End-to-End UAT Browser Suite (Playwright)', () => {
       .single();
     expect(nsAppAfter?.application_status).toBe('INTERVIEWING');
 
-    // Verify ACT-04 is isolated from SUPPORT_ONLY cases (HC-04)
+    // Verify ACT-04 is blocked with 403 by RoleRouteGuard on /employment/support & /commercial/charges
+    await page.goto('/commercial/charges');
+    await expect(page.getByText(/403 · Không có quyền truy cập/i)).toBeVisible();
+
     await page.goto('/employment/support');
+    await expect(page.getByText(/403 · Không có quyền truy cập/i)).toBeVisible();
     await expect(page.getByText(/CASE-01/)).toHaveCount(0);
 
     // Switch to ACT-03 (Ops Lead) -> CASE-01 is visible

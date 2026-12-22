@@ -1,5 +1,6 @@
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { canRoleReadTable } from '../lib/rbac';
 import type {
   AccessPolicy,
   ActorContext,
@@ -138,10 +139,21 @@ export async function safeSelect(
   }
   const { data, error } = await query;
   if (error) {
-    // Gracefully ignore RLS denials (e.g., ACT-04 on support_cases, ACT-02 on audit_logs)
-    return [];
+    console.error(`[NEVANTA][safeSelect] Truy vấn bảng "${table}" thất bại:`, error);
+    throw new Error(`Không thể tải bảng ${table}: ${error.message}${error.code ? ` (${error.code})` : ''}`);
   }
   return (data ?? []) as Record<string, unknown>[];
+}
+
+export async function selectForRole(
+  roleId: ActorRoleId | string,
+  table: string,
+  orderBy?: { column: string; ascending?: boolean }
+): Promise<Record<string, unknown>[]> {
+  if (!canRoleReadTable(table, roleId)) {
+    return [];
+  }
+  return safeSelect(table, orderBy);
 }
 
 export interface NevantaStoreValue {

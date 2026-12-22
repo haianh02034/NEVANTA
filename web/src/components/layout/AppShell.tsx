@@ -38,35 +38,37 @@ import {
 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import { isUatSwitcherEnabled } from '../../lib/supabase';
+import { canAccessRoute } from '../../lib/rbac';
 import { StatusPill } from '../ui/StatusPill';
+
+type BadgeKey = 'pendingD1' | 'pendingJds' | 'pendingK03' | 'pendingDisputes';
 
 interface NavItem {
   to: string;
   label: string;
   icon: React.ReactNode;
-  badgeKey?: 'pendingD1' | 'pendingJds' | 'pendingK03' | 'pendingDisputes';
+  badgeKey?: BadgeKey;
 }
 
 interface NavGroup {
   id: string;
   label?: string;
-  section: 'ops' | 'admin';
   collapsible?: boolean;
+  defaultCollapsedOnLargeMenu?: boolean;
   items: NavItem[];
 }
 
 const NAV_GROUPS: NavGroup[] = [
   {
     id: 'overview',
-    section: 'ops',
     items: [
       { to: '/ops', label: 'Tổng quan hôm nay', icon: <LayoutDashboard className="w-4 h-4" /> },
     ],
   },
   {
-    id: 'recruiting',
-    label: 'TUYỂN DỤNG',
-    section: 'ops',
+    id: 'sourcing',
+    label: 'Đơn tuyển & Nguồn',
+    collapsible: true,
     items: [
       { to: '/crm/customers', label: 'Nhà máy & Đơn tuyển', icon: <Building2 className="w-4 h-4" /> },
       {
@@ -75,14 +77,31 @@ const NAV_GROUPS: NavGroup[] = [
         icon: <FileText className="w-4 h-4" />,
         badgeKey: 'pendingJds',
       },
-      { to: '/ats/intake', label: 'Tiếp nhận ứng viên', icon: <UserPlus className="w-4 h-4" /> },
-      { to: '/ats/pipeline', label: 'Theo dõi phỏng vấn', icon: <GitBranch className="w-4 h-4" /> },
+      { to: '/web-publications', label: 'Đăng tin lên Website', icon: <Globe className="w-4 h-4" /> },
+      { to: '/vms/partners', label: 'Đối tác cung ứng', icon: <Handshake className="w-4 h-4" /> },
+      {
+        to: '/vms/disputes',
+        label: 'Xử lý trùng nguồn',
+        icon: <Scale className="w-4 h-4" />,
+        badgeKey: 'pendingDisputes',
+      },
     ],
   },
   {
-    id: 'onboarding',
-    label: 'NHẬN VIỆC & ĐI LÀM',
-    section: 'ops',
+    id: 'recruiting',
+    label: 'Tuyển dụng & Đánh giá',
+    collapsible: true,
+    items: [
+      { to: '/ats/intake', label: 'Tiếp nhận ứng viên', icon: <UserPlus className="w-4 h-4" /> },
+      { to: '/job-fit', label: 'Đánh giá độ phù hợp', icon: <Award className="w-4 h-4" /> },
+      { to: '/ats/pipeline', label: 'Theo dõi phỏng vấn', icon: <GitBranch className="w-4 h-4" /> },
+      { to: '/passport', label: 'Hồ sơ & Giấy tờ', icon: <BadgeCheck className="w-4 h-4" /> },
+    ],
+  },
+  {
+    id: 'employment',
+    label: 'Đi làm & Theo dõi',
+    collapsible: true,
     items: [
       {
         to: '/ats/d1',
@@ -101,28 +120,10 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: 'ops-more',
-    label: 'Nghiệp vụ mở rộng',
-    section: 'ops',
-    collapsible: true,
-    items: [
-      { to: '/web-publications', label: 'Đăng tin lên Website', icon: <Globe className="w-4 h-4" /> },
-      { to: '/vms/partners', label: 'Đối tác cung ứng', icon: <Handshake className="w-4 h-4" /> },
-      {
-        to: '/vms/disputes',
-        label: 'Xử lý trùng nguồn',
-        icon: <Scale className="w-4 h-4" />,
-        badgeKey: 'pendingDisputes',
-      },
-      { to: '/passport', label: 'Hồ sơ & Giấy tờ', icon: <BadgeCheck className="w-4 h-4" /> },
-      { to: '/job-fit', label: 'Đánh giá độ phù hợp', icon: <Award className="w-4 h-4" /> },
-      { to: '/crm/catalogs', label: 'Danh mục & Chỉ tiêu', icon: <BookOpen className="w-4 h-4" /> },
-    ],
-  },
-  {
     id: 'commercial',
-    label: 'TÀI CHÍNH & CHỐT KỲ',
-    section: 'admin',
+    label: 'Tài chính & Chốt kỳ',
+    collapsible: true,
+    defaultCollapsedOnLargeMenu: true,
     items: [
       { to: '/commercial/contracts', label: 'Hợp đồng & Bảng phí', icon: <FileSpreadsheet className="w-4 h-4" /> },
       { to: '/commercial/charges', label: 'Thu phí & Thanh toán', icon: <Receipt className="w-4 h-4" /> },
@@ -132,9 +133,11 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     id: 'system',
-    label: 'HỆ THỐNG & PHÂN QUYỀN',
-    section: 'admin',
+    label: 'Hệ thống & Cấu hình',
+    collapsible: true,
+    defaultCollapsedOnLargeMenu: true,
     items: [
+      { to: '/crm/catalogs', label: 'Danh mục & Chỉ tiêu', icon: <BookOpen className="w-4 h-4" /> },
       { to: '/admin/rbac', label: 'Phân quyền nhân sự', icon: <ShieldCheck className="w-4 h-4" /> },
       { to: '/admin/pii', label: 'Bảo mật hồ sơ cá nhân', icon: <EyeOff className="w-4 h-4" /> },
       { to: '/admin/integrations', label: 'Đồng bộ dữ liệu', icon: <RefreshCw className="w-4 h-4" /> },
@@ -143,35 +146,74 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-const ADMIN_PATH_PREFIXES = ['/admin', '/commercial'];
-const EXPANDABLE_OPS_PATHS = new Set(
-  NAV_GROUPS.find((g) => g.id === 'ops-more')?.items.map((i) => i.to) ?? []
-);
+const MOBILE_QUICK_ITEMS: NavItem[] = [
+  { to: '/ops', label: 'Tổng quan', icon: <LayoutDashboard className="w-4 h-4" /> },
+  { to: '/ats/intake', label: 'Ứng viên', icon: <UserPlus className="w-4 h-4" /> },
+  { to: '/ats/pipeline', label: 'Phỏng vấn', icon: <GitBranch className="w-4 h-4" /> },
+  { to: '/ats/d1', label: 'Nhận việc', icon: <ClipboardCheck className="w-4 h-4" /> },
+  { to: '/employment/k03', label: 'Đi làm 30d', icon: <CheckSquare className="w-4 h-4" /> },
+  { to: '/crm/customers', label: 'Đơn tuyển', icon: <Building2 className="w-4 h-4" /> },
+  { to: '/vms/partners', label: 'Đối tác', icon: <Handshake className="w-4 h-4" /> },
+  { to: '/web-publications', label: 'Đăng tin', icon: <Globe className="w-4 h-4" /> },
+  { to: '/commercial/charges', label: 'Thu phí', icon: <Receipt className="w-4 h-4" /> },
+  { to: '/commercial/period-lock', label: 'Chốt sổ', icon: <Lock className="w-4 h-4" /> },
+  { to: '/admin/rbac', label: 'Phân quyền', icon: <ShieldCheck className="w-4 h-4" /> },
+];
+
+const NAV_STORAGE_PREFIX = 'nevanta.sidebar.openGroups.v1';
+
+function findGroupIdByPath(pathname: string): string | undefined {
+  return NAV_GROUPS.find((g) => g.items.some((i) => i.to === pathname))?.id;
+}
+
+function loadStoredGroupPrefs(storageKey: string): Record<string, boolean> | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      return parsed as Record<string, boolean>;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return null;
+}
+
+function saveStoredGroupPrefs(storageKey: string, prefs: Record<string, boolean>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota / privacy errors
+  }
+}
 
 const ROUTE_BREADCRUMBS: Record<string, [string, string]> = {
-  '/ops': ['Vận hành', 'Tổng quan hôm nay'],
-  '/crm/customers': ['Tuyển dụng', 'Nhà máy & Đơn tuyển'],
-  '/crm/jds': ['Tuyển dụng', 'Tin tuyển dụng (JD)'],
-  '/crm/catalogs': ['Nghiệp vụ mở rộng', 'Danh mục & Chỉ tiêu'],
-  '/web-publications': ['Nghiệp vụ mở rộng', 'Đăng tin lên Website'],
-  '/ats/intake': ['Tuyển dụng', 'Tiếp nhận ứng viên'],
-  '/ats/pipeline': ['Tuyển dụng', 'Theo dõi phỏng vấn'],
-  '/ats/d1': ['Nhận việc & Đi làm', 'Xác nhận đi làm'],
-  '/vms/partners': ['Nghiệp vụ mở rộng', 'Đối tác cung ứng'],
-  '/vms/disputes': ['Nghiệp vụ mở rộng', 'Xử lý trùng nguồn'],
-  '/passport': ['Nghiệp vụ mở rộng', 'Hồ sơ & Giấy tờ'],
-  '/job-fit': ['Nghiệp vụ mở rộng', 'Đánh giá độ phù hợp'],
-  '/employment/dx': ['Nhận việc & Đi làm', 'Lịch theo dõi sau tuyển'],
-  '/employment/k03': ['Nhận việc & Đi làm', 'Kiểm tra đi làm 30 ngày'],
-  '/employment/support': ['Nhận việc & Đi làm', 'Hỗ trợ người lao động'],
+  '/ops': ['Tổng quan', 'Tổng quan hôm nay'],
+  '/crm/customers': ['Đơn tuyển & Nguồn', 'Nhà máy & Đơn tuyển'],
+  '/crm/jds': ['Đơn tuyển & Nguồn', 'Tin tuyển dụng (JD)'],
+  '/web-publications': ['Đơn tuyển & Nguồn', 'Đăng tin lên Website'],
+  '/vms/partners': ['Đơn tuyển & Nguồn', 'Đối tác cung ứng'],
+  '/vms/disputes': ['Đơn tuyển & Nguồn', 'Xử lý trùng nguồn'],
+  '/ats/intake': ['Tuyển dụng & Đánh giá', 'Tiếp nhận ứng viên'],
+  '/job-fit': ['Tuyển dụng & Đánh giá', 'Đánh giá độ phù hợp'],
+  '/ats/pipeline': ['Tuyển dụng & Đánh giá', 'Theo dõi phỏng vấn'],
+  '/passport': ['Tuyển dụng & Đánh giá', 'Hồ sơ & Giấy tờ'],
+  '/ats/d1': ['Đi làm & Theo dõi', 'Xác nhận đi làm'],
+  '/employment/dx': ['Đi làm & Theo dõi', 'Lịch theo dõi sau tuyển'],
+  '/employment/k03': ['Đi làm & Theo dõi', 'Kiểm tra đi làm 30 ngày'],
+  '/employment/support': ['Đi làm & Theo dõi', 'Hỗ trợ người lao động'],
   '/commercial/contracts': ['Tài chính & Chốt kỳ', 'Hợp đồng & Bảng phí'],
   '/commercial/charges': ['Tài chính & Chốt kỳ', 'Thu phí & Thanh toán'],
   '/commercial/costs': ['Tài chính & Chốt kỳ', 'Chi phí vận hành'],
   '/commercial/period-lock': ['Tài chính & Chốt kỳ', 'Chốt sổ cuối kỳ'],
-  '/admin/rbac': ['Hệ thống', 'Phân quyền nhân sự'],
-  '/admin/pii': ['Hệ thống', 'Bảo mật hồ sơ cá nhân'],
-  '/admin/integrations': ['Hệ thống', 'Đồng bộ dữ liệu'],
-  '/admin/audit': ['Hệ thống', 'Lịch sử thao tác'],
+  '/crm/catalogs': ['Hệ thống & Cấu hình', 'Danh mục & Chỉ tiêu'],
+  '/admin/rbac': ['Hệ thống & Cấu hình', 'Phân quyền nhân sự'],
+  '/admin/pii': ['Hệ thống & Cấu hình', 'Bảo mật hồ sơ cá nhân'],
+  '/admin/integrations': ['Hệ thống & Cấu hình', 'Đồng bộ dữ liệu'],
+  '/admin/audit': ['Hệ thống & Cấu hình', 'Lịch sử thao tác'],
 };
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -192,6 +234,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     jdVersions,
     exceptions,
     disputes,
+    accessPolicies,
   } = useNevantaStore();
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
   const [switchingRole, setSwitchingRole] = useState(false);
@@ -201,24 +244,82 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const uatSwitcherVisible = isUatSwitcherEnabled();
 
-  const isAdminPath = ADMIN_PATH_PREFIXES.some((prefix) => location.pathname.startsWith(prefix));
-  const [workspaceTab, setWorkspaceTab] = useState<'ops' | 'admin'>(isAdminPath ? 'admin' : 'ops');
-  const [moreOpsOpen, setMoreOpsOpen] = useState<boolean>(() =>
-    EXPANDABLE_OPS_PATHS.has(location.pathname)
+  const userStorageKey = `${NAV_STORAGE_PREFIX}:${currentRole.userId || currentRole.roleId}`;
+  const activeGroupId = useMemo(() => findGroupIdByPath(location.pathname), [location.pathname]);
+
+  const hasSupportException = useMemo(
+    () =>
+      currentRole.roleId === 'ACT-04' &&
+      accessPolicies.some(
+        (ap) =>
+          ap.userId === currentRole.userId &&
+          ap.policyStatus === 'ACTIVE' &&
+          ['support_cases', 'evidences', 'SUPPORT_ONLY'].includes(ap.resource) &&
+          (!ap.expiresAt || new Date(ap.expiresAt).getTime() > Date.now())
+      ),
+    [accessPolicies, currentRole.roleId, currentRole.userId]
   );
 
-  // Sync active tab, expandable section, and close mobile drawer on navigation
+  // Lọc nhóm & mục theo nguồn phân quyền chung canAccessRoute (kèm ngoại lệ SEC-07)
+  const visibleGroups = useMemo(() => {
+    return NAV_GROUPS.map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) =>
+          canAccessRoute(item.to, currentRole.roleId) ||
+          (item.to === '/employment/support' && hasSupportException)
+      ),
+    })).filter((group) => group.items.length > 0);
+  }, [currentRole.roleId, hasSupportException]);
+
+  const totalVisibleItems = useMemo(
+    () => visibleGroups.reduce((sum, g) => sum + g.items.length, 0),
+    [visibleGroups]
+  );
+
+  // Khởi tạo & đồng bộ trạng thái đóng/mở nhóm riêng cho từng người dùng
+  const [groupPrefsState, setGroupPrefsState] = useState<{
+    key: string;
+    prefs: Record<string, boolean>;
+  }>(() => ({
+    key: userStorageKey,
+    prefs: loadStoredGroupPrefs(userStorageKey) ?? {},
+  }));
+
+  const groupPrefs = useMemo(() => {
+    if (groupPrefsState.key === userStorageKey) {
+      return groupPrefsState.prefs;
+    }
+    return loadStoredGroupPrefs(userStorageKey) ?? {};
+  }, [groupPrefsState, userStorageKey]);
+
+  // Đóng mobile drawer khi chuyển trang
   useEffect(() => {
     setMobileDrawerOpen(false);
-    if (ADMIN_PATH_PREFIXES.some((prefix) => location.pathname.startsWith(prefix))) {
-      setWorkspaceTab('admin');
-    } else if (location.pathname !== '/') {
-      setWorkspaceTab('ops');
-    }
-    if (EXPANDABLE_OPS_PATHS.has(location.pathname)) {
-      setMoreOpsOpen(true);
-    }
   }, [location.pathname]);
+
+  const isGroupOpen = (group: NavGroup): boolean => {
+    if (!group.collapsible) return true;
+    // Luôn mở nhóm đang chứa trang hiện tại
+    if (group.id === activeGroupId) return true;
+    if (typeof groupPrefs[group.id] === 'boolean') {
+      return groupPrefs[group.id];
+    }
+    // Mặc định: vai trò nhiều mảng (> 10 mục) thì thu gọn sẵn Tài chính & Hệ thống cho gọn trên laptop nhỏ;
+    // vai trò chuyên trách ít mục (<= 10 mục) thì mở sẵn toàn bộ.
+    if (totalVisibleItems > 10 && group.defaultCollapsedOnLargeMenu) {
+      return false;
+    }
+    return true;
+  };
+
+  const handleToggleGroup = (group: NavGroup) => {
+    if (group.id === activeGroupId) return;
+    const nextOpen = !isGroupOpen(group);
+    const nextPrefs = { ...groupPrefs, [group.id]: nextOpen };
+    setGroupPrefsState({ key: userStorageKey, prefs: nextPrefs });
+    saveStoredGroupPrefs(userStorageKey, nextPrefs);
+  };
 
   const badgeCounts = useMemo(
     () => ({
@@ -261,7 +362,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const cleanRoleTitle = currentRole.roleNameVi.replace(/\s*\(ACT-\d+\)/gi, '').trim();
 
-  const visibleGroups = NAV_GROUPS.filter((g) => g.section === workspaceTab);
+  const mobileQuickItems = useMemo(
+    () =>
+      MOBILE_QUICK_ITEMS.filter((item) => canAccessRoute(item.to, currentRole.roleId)).slice(0, 4),
+    [currentRole.roleId]
+  );
 
   const handleSwitchRole = async (profileId: string) => {
     setRoleError(null);
@@ -328,41 +433,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           )}
         </div>
 
-        {/* 2-Segment Workspace Switcher */}
-        {!compact && (
-          <div className="px-3 pt-3 pb-2 shrink-0">
-            <div className="grid grid-cols-2 p-1 rounded-lg bg-[#17284E]">
-              <button
-                type="button"
-                onClick={() => setWorkspaceTab('ops')}
-                className={`h-8 rounded-md text-xs font-semibold transition-colors duration-200 cursor-pointer ${
-                  workspaceTab === 'ops'
-                    ? 'bg-[#233763] text-white'
-                    : 'text-[#7C8FB0] hover:text-[#CBD5E1]'
-                }`}
-              >
-                Vận hành
-              </button>
-              <button
-                type="button"
-                onClick={() => setWorkspaceTab('admin')}
-                className={`h-8 rounded-md text-xs font-semibold transition-colors duration-200 cursor-pointer ${
-                  workspaceTab === 'admin'
-                    ? 'bg-[#233763] text-white'
-                    : 'text-[#7C8FB0] hover:text-[#CBD5E1]'
-                }`}
-              >
-                Quản trị
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Grouped Navigation */}
-        <nav aria-label="Điều hướng chính" className="flex-1 overflow-y-auto px-2.5 py-2 space-y-4">
-          {visibleGroups.map((group) => {
+        {/* Unified End-to-End Flow Navigation */}
+        <nav aria-label="Điều hướng chính" className="flex-1 overflow-y-auto px-2.5 py-2.5 space-y-2">
+          {visibleGroups.map((group, groupIndex) => {
             const isCollapsible = Boolean(group.collapsible) && !compact;
-            const isOpen = !isCollapsible || moreOpsOpen;
+            const isActiveGroup = group.id === activeGroupId;
+            const isOpen = compact ? true : isGroupOpen(group);
             const groupBadgeTotal = group.items.reduce(
               (sum, item) => sum + (item.badgeKey ? badgeCounts[item.badgeKey] : 0),
               0
@@ -371,43 +447,64 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             return (
               <div
                 key={group.id}
-                className={isCollapsible ? 'pt-2 border-t border-[#1E3159]' : undefined}
+                className={
+                  groupIndex > 0
+                    ? compact
+                      ? 'pt-2 border-t border-[#1E3159]/80'
+                      : 'pt-1.5 border-t border-[#1E3159]/60'
+                    : undefined
+                }
               >
                 {!compact && group.label && (
                   isCollapsible ? (
                     <button
                       type="button"
-                      onClick={() => setMoreOpsOpen((v) => !v)}
+                      onClick={() => handleToggleGroup(group)}
                       aria-expanded={isOpen}
-                      className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs font-semibold text-[#94A3B8] hover:text-white hover:bg-[#17284E] transition-colors duration-200 cursor-pointer"
+                      title={
+                        isActiveGroup
+                          ? 'Nhóm đang chứa trang hiện tại'
+                          : isOpen
+                          ? `Thu gọn nhóm ${group.label}`
+                          : `Mở nhóm ${group.label}`
+                      }
+                      className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-[11px] font-bold uppercase tracking-[0.05em] transition-colors duration-200 ${
+                        isActiveGroup
+                          ? 'text-[#E2E8F0] cursor-default'
+                          : 'text-[#8FA3C4] hover:text-white hover:bg-[#17284E] cursor-pointer'
+                      }`}
                     >
-                      <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
                         {isOpen ? (
-                          <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                          <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-80" />
                         ) : (
-                          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                          <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-80" />
                         )}
-                        <span>{group.label}</span>
+                        <span className="truncate">{group.label}</span>
                       </span>
+
                       {!isOpen && groupBadgeTotal > 0 ? (
-                        <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#F59E0B]/20 text-[#FBBF24] text-[11px] font-bold inline-flex items-center justify-center tabular-nums">
+                        <span
+                          aria-label={`${groupBadgeTotal} việc cần xử lý trong nhóm ${group.label}`}
+                          className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#F59E0B] text-[#0F172A] text-[11px] font-bold inline-flex items-center justify-center tabular-nums shrink-0"
+                        >
                           {groupBadgeTotal}
                         </span>
-                      ) : (
-                        <span className="text-[11px] font-medium text-[#64748B]">
+                      ) : !isOpen ? (
+                        <span className="text-[11px] font-medium text-[#64748B] tabular-nums shrink-0">
                           {group.items.length}
                         </span>
-                      )}
+                      ) : null}
                     </button>
                   ) : (
-                    <p className="px-2.5 mb-1.5 text-[11px] font-bold uppercase tracking-[0.06em] text-[#7C8FB0]">
+                    <p className="px-2.5 mb-1 text-[11px] font-bold uppercase tracking-[0.05em] text-[#7C8FB0]">
                       {group.label}
                     </p>
                   )
                 )}
 
                 {isOpen && (
-                  <div className={`space-y-0.5 ${isCollapsible ? 'mt-1' : ''}`}>
+                  <div className={`space-y-0.5 ${isCollapsible && group.label ? 'mt-0.5' : ''}`}>
                     {group.items.map((item) => {
                       const count = item.badgeKey ? badgeCounts[item.badgeKey] : 0;
                       return (
@@ -416,7 +513,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           to={item.to}
                           title={compact ? item.label : undefined}
                           className={({ isActive }) =>
-                            `min-h-[40px] lg:min-h-[38px] rounded-lg flex items-center text-[13px] font-medium transition-colors duration-200 cursor-pointer ${
+                            `min-h-[40px] lg:min-h-[36px] rounded-lg flex items-center text-[13px] font-medium transition-colors duration-200 cursor-pointer ${
                               compact ? 'justify-center px-2 relative' : 'gap-2.5 px-2.5'
                             } ${
                               isActive
@@ -435,7 +532,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           {compact && count > 0 && (
                             <span
                               aria-label={`${count} việc cần xử lý`}
-                              className="w-2 h-2 rounded-full bg-[#F59E0B] absolute top-2 right-2"
+                              className="w-2 h-2 rounded-full bg-[#F59E0B] absolute top-1.5 right-1.5"
                             />
                           )}
                         </NavLink>
@@ -712,22 +809,17 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </main>
       </div>
 
-      {/* Mobile Bottom Quick-Nav Bar (375px–767px for Onsite / Recruiter field work) */}
+      {/* Mobile Bottom Quick-Nav Bar (375px–767px, filtered by current role) */}
       <nav
         aria-label="Điều hướng nhanh di động"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#E2E8F0] shadow-popover px-1 py-1 grid grid-cols-5"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#E2E8F0] shadow-popover px-1 py-1 flex items-center"
       >
-        {[
-          { to: '/ops', label: 'Tổng quan', icon: <LayoutDashboard className="w-4 h-4" /> },
-          { to: '/ats/d1', label: 'Nhận việc', icon: <ClipboardCheck className="w-4 h-4" /> },
-          { to: '/employment/k03', label: 'Đi làm 30d', icon: <CheckSquare className="w-4 h-4" /> },
-          { to: '/ats/pipeline', label: 'Phỏng vấn', icon: <GitBranch className="w-4 h-4" /> },
-        ].map((item) => (
+        {mobileQuickItems.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
             className={({ isActive }) =>
-              `min-h-[44px] rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors duration-200 cursor-pointer ${
+              `flex-1 min-w-0 min-h-[44px] rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors duration-200 cursor-pointer ${
                 isActive ? 'text-[#1D5CE5] bg-[#EEF4FF]' : 'text-[#64748B] hover:text-[#0F172A]'
               }`
             }
@@ -739,7 +831,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         <button
           type="button"
           onClick={() => setMobileDrawerOpen(true)}
-          className="min-h-[44px] rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#64748B] hover:text-[#0F172A] transition-colors duration-200 cursor-pointer"
+          className="flex-1 min-w-0 min-h-[44px] rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#64748B] hover:text-[#0F172A] transition-colors duration-200 cursor-pointer"
         >
           <Menu className="w-4 h-4" />
           <span>Menu</span>

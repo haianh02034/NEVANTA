@@ -24,20 +24,38 @@ function loadEnvLocal(): Record<string, string> {
 
 const localEnv = loadEnvLocal();
 
-export const SUPABASE_URL = (localEnv.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
-export const SUPABASE_ANON_KEY = (localEnv.VITE_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
-export const UAT_PASSWORD = (localEnv.VITE_UAT_PASSWORD || process.env.VITE_UAT_PASSWORD || '').trim();
+export const BLOCKED_PROD_PROJECT_REF = 'cqhdivxbfupocoidmjqx';
+
+export function assertNotProductionSupabaseUrl(url: string): void {
+  if (url.toLowerCase().includes(BLOCKED_PROD_PROJECT_REF)) {
+    throw new Error(
+      `[SAFETY GUARD] Dừng thực thi test! URL đang chứa project production (${BLOCKED_PROD_PROJECT_REF}): ${url}. Chỉ được chạy test trên Supabase local hoặc staging.`
+    );
+  }
+}
+
+export const SUPABASE_URL = (process.env.VITE_SUPABASE_URL || localEnv.VITE_SUPABASE_URL || '').trim();
+export const SUPABASE_ANON_KEY = (
+  process.env.VITE_SUPABASE_ANON_KEY ||
+  localEnv.VITE_SUPABASE_ANON_KEY ||
+  ''
+).trim();
+export const UAT_PASSWORD = (process.env.VITE_UAT_PASSWORD || localEnv.VITE_UAT_PASSWORD || '').trim();
 export const SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 
 if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-  throw new Error('Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY in web/.env.local or process.env.');
+  throw new Error('Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY in process.env or web/.env.local.');
 }
+
+// Chốt chặn cứng: từ chối chạy mọi bộ test nếu URL trỏ tới production cqhdivxbfupocoidmjqx
+assertNotProductionSupabaseUrl(SUPABASE_URL);
+
 if (!UAT_PASSWORD) {
-  throw new Error('Missing VITE_UAT_PASSWORD in web/.env.local or process.env.');
+  throw new Error('Missing VITE_UAT_PASSWORD in process.env or web/.env.local.');
 }
 if (!SERVICE_ROLE_KEY) {
   throw new Error(
-    'Missing SUPABASE_SERVICE_ROLE_KEY in process.env. Provide it in-memory via `supabase projects api-keys --project-ref cqhdivxbfupocoidmjqx`.'
+    'Missing SUPABASE_SERVICE_ROLE_KEY in process.env for local/staging test runner.'
   );
 }
 

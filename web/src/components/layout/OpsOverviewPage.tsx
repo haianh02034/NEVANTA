@@ -14,6 +14,7 @@ import {
   Bell,
 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
+import { canAccessRoute, canRoleReadTable } from '../../lib/rbac';
 import { PageHeader } from './PageHeader';
 import { KpiCard, Card, CardHeader, CardBody, L3StatusPill, StatusPill, Button } from '../ui';
 
@@ -83,61 +84,291 @@ export const OpsOverviewPage: React.FC = () => {
   );
   const achievedD30 = matureD30.filter((c) => c.k03aStatus === 'ACHIEVED').length;
 
-  const actionQueue = [
-    ...pendingD1.map((p) => ({
-      id: p.proposalId,
-      type: 'Xác nhận đi làm D1',
-      title: `${getPersonName(p.personId)} nhận việc tại ${getCustomerShortName(p.customerId)}`,
-      status: p.proposalStatus,
-      to: '/ats/d1',
-      cta: 'Kiểm tra',
-    })),
-    ...pendingJds.map((j) => ({
-      id: j.jdVersionId,
-      type: 'Duyệt tin tuyển dụng',
-      title: j.titleVi,
-      status: j.lifecycleStatus,
-      to: '/crm/jds',
-      cta: 'Xem & duyệt',
-    })),
-    ...openDisputes.map((d) => ({
-      id: d.disputeId,
-      type: 'Tranh chấp nguồn VMS',
-      title: `Kiểm tra nguồn giới thiệu của ${getPersonName(d.personId)}`,
-      status: d.disputeStatus,
-      to: '/vms/disputes',
-      cta: 'Xem xét',
-    })),
-    ...pendingCharges.map((c) => ({
-      id: c.chargeId,
-      type: c.chargeStatus === 'ON_HOLD' ? 'Khoản phí tạm giữ' : 'Khoản phí chờ xử lý',
-      title: `${c.counterpartyName} · ${c.amount.toLocaleString('vi-VN')} đ (${c.milestone})`,
-      status: c.chargeStatus,
-      to: '/commercial/charges',
-      cta: 'Đối soát phí',
-    })),
-    ...openExceptions.map((e) => {
-      const personMatch = e.message.match(/\bUV-0?(\d+)\b/i);
-      const matchedPerson = personMatch
-        ? persons.find((p) => p.personId === `PER-${personMatch[1].padStart(2, '0')}`)
-        : undefined;
-      const readableMsg = matchedPerson
-        ? cleanExceptionMessage(e.message.replace(/\bUV-0?\d+\b/gi, matchedPerson.fullName))
-        : cleanExceptionMessage(e.message);
+  const roleId = currentRole.roleId;
+  const canSeeCustomers = canAccessRoute('/crm/customers', roleId);
+  const canSeeJds = canAccessRoute('/crm/jds', roleId);
+  const canSeeIntake = canAccessRoute('/ats/intake', roleId);
+  const canSeeD1 = canAccessRoute('/ats/d1', roleId);
+  const canSeeDisputes = canAccessRoute('/vms/disputes', roleId);
+  const canSeeK03 = canAccessRoute('/employment/k03', roleId);
+  const canSeeCharges = canAccessRoute('/commercial/charges', roleId);
+  const canSeePeriodLock = canAccessRoute('/commercial/period-lock', roleId);
+  const canSeeIntegrations = canAccessRoute('/admin/integrations', roleId);
+  const canReadOutbox = canRoleReadTable('event_outbox', roleId);
 
-      return {
-        id: e.exceptionId,
-        type:
-          e.source === 'K03_RECONCILIATION'
-            ? 'Xác minh đi làm 30 ngày'
-            : 'Hàng chờ ngoại lệ',
-        title: readableMsg,
-        status: 'PENDING_VERIFICATION',
-        to: e.source === 'K03_RECONCILIATION' ? '/employment/k03' : '/admin/integrations',
-        cta: 'Xử lý',
-      };
-    }),
+  const actionQueue = [
+    ...(canSeeD1
+      ? pendingD1.map((p) => ({
+          id: p.proposalId,
+          type: 'Xác nhận đi làm D1',
+          title: `${getPersonName(p.personId)} nhận việc tại ${getCustomerShortName(p.customerId)}`,
+          status: p.proposalStatus,
+          to: '/ats/d1',
+          cta: 'Kiểm tra',
+        }))
+      : []),
+    ...(canSeeJds
+      ? pendingJds.map((j) => ({
+          id: j.jdVersionId,
+          type: 'Duyệt tin tuyển dụng',
+          title: j.titleVi,
+          status: j.lifecycleStatus,
+          to: '/crm/jds',
+          cta: 'Xem & duyệt',
+        }))
+      : []),
+    ...(canSeeDisputes
+      ? openDisputes.map((d) => ({
+          id: d.disputeId,
+          type: 'Tranh chấp nguồn VMS',
+          title: `Kiểm tra nguồn giới thiệu của ${getPersonName(d.personId)}`,
+          status: d.disputeStatus,
+          to: '/vms/disputes',
+          cta: 'Xem xét',
+        }))
+      : []),
+    ...(canSeeCharges
+      ? pendingCharges.map((c) => ({
+          id: c.chargeId,
+          type: c.chargeStatus === 'ON_HOLD' ? 'Khoản phí tạm giữ' : 'Khoản phí chờ xử lý',
+          title: `${c.counterpartyName} · ${c.amount.toLocaleString('vi-VN')} đ (${c.milestone})`,
+          status: c.chargeStatus,
+          to: '/commercial/charges',
+          cta: 'Đối soát phí',
+        }))
+      : []),
+    ...openExceptions
+      .filter((e) =>
+        e.source === 'K03_RECONCILIATION' ? canSeeK03 : canSeeIntegrations
+      )
+      .map((e) => {
+        const personMatch = e.message.match(/\bUV-0?(\d+)\b/i);
+        const matchedPerson = personMatch
+          ? persons.find((p) => p.personId === `PER-${personMatch[1].padStart(2, '0')}`)
+          : undefined;
+        const readableMsg = matchedPerson
+          ? cleanExceptionMessage(e.message.replace(/\bUV-0?\d+\b/gi, matchedPerson.fullName))
+          : cleanExceptionMessage(e.message);
+
+        return {
+          id: e.exceptionId,
+          type:
+            e.source === 'K03_RECONCILIATION'
+              ? 'Xác minh đi làm 30 ngày'
+              : 'Hàng chờ ngoại lệ',
+          title: readableMsg,
+          status: 'PENDING_VERIFICATION',
+          to: e.source === 'K03_RECONCILIATION' ? '/employment/k03' : '/admin/integrations',
+          cta: 'Xử lý',
+        };
+      }),
   ];
+
+  // Chỉ tạo các thẻ KPI thuộc quyền đọc thật sự của vai trò đang đăng nhập (tránh hiện số 0 giả)
+  const kpiCards: React.ReactNode[] = [];
+
+  if (canSeeCustomers) {
+    kpiCards.push(
+      <Link
+        key="customers"
+        to="/crm/customers"
+        className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]"
+      >
+        <KpiCard
+          label="Khách hàng & Đơn tuyển mở"
+          value={`${visibleCustomers.length} / ${openReqs.length}`}
+          unit="KH / đơn"
+          variant="hero"
+          icon={<Building2 className="w-4 h-4" />}
+          sublabel="Trong phạm vi Hub được cấp"
+        />
+      </Link>
+    );
+  } else if (canSeeJds) {
+    kpiCards.push(
+      <Link
+        key="jds"
+        to="/crm/jds"
+        className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]"
+      >
+        <KpiCard
+          label="Đơn tuyển mở & JD chờ duyệt"
+          value={`${openReqs.length} / ${pendingJds.length}`}
+          unit="đơn / JD"
+          variant="hero"
+          icon={<Building2 className="w-4 h-4" />}
+          sublabel="Tin tuyển dụng trong phạm vi phụ trách"
+        />
+      </Link>
+    );
+  }
+
+  if (canSeeD1 && canSeeDisputes) {
+    kpiCards.push(
+      <Link
+        key="d1-disputes"
+        to="/ats/d1"
+        className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]"
+      >
+        <KpiCard
+          label="Chờ duyệt D1 & Tranh chấp"
+          value={`${pendingD1.length} / ${openDisputes.length}`}
+          unit="D1 / DSP"
+          variant={pendingD1.length + openDisputes.length > 0 ? 'warning' : 'neutral'}
+          icon={<AlertCircle className="w-4 h-4" />}
+          sublabel="Đề nghị D1 & Tranh chấp VMS đang mở"
+        />
+      </Link>
+    );
+  } else if (canSeeD1) {
+    kpiCards.push(
+      <Link
+        key="d1-only"
+        to="/ats/d1"
+        className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]"
+      >
+        <KpiCard
+          label="Đề nghị đi làm D1 chờ duyệt"
+          value={pendingD1.length}
+          unit="hồ sơ"
+          variant={pendingD1.length > 0 ? 'warning' : 'neutral'}
+          icon={<AlertCircle className="w-4 h-4" />}
+          sublabel="Kiểm tra chéo xác nhận ngày đầu đi làm"
+        />
+      </Link>
+    );
+  } else if (canSeeDisputes) {
+    kpiCards.push(
+      <Link
+        key="disputes-only"
+        to="/vms/disputes"
+        className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]"
+      >
+        <KpiCard
+          label="Tranh chấp nguồn đang mở"
+          value={openDisputes.length}
+          unit="hồ sơ"
+          variant={openDisputes.length > 0 ? 'warning' : 'neutral'}
+          icon={<AlertCircle className="w-4 h-4" />}
+          sublabel="Đối soát quyền hưởng phí đối tác cung ứng"
+        />
+      </Link>
+    );
+  }
+
+  if (canSeeK03) {
+    kpiCards.push(
+      <Link
+        key="k03"
+        to="/employment/k03"
+        className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]"
+      >
+        <KpiCard
+          label="Mốc K03A đủ tuổi D30"
+          value={`${achievedD30}/${matureD30.length}`}
+          unit="đạt"
+          variant="neutral"
+          icon={<CheckCircle2 className="w-4 h-4" />}
+          sublabel={`${visiblePlacements.length} lượt nhận việc đang theo dõi`}
+        />
+      </Link>
+    );
+  }
+
+  if (canSeeCharges) {
+    kpiCards.push(
+      <Link
+        key="charges"
+        to="/commercial/charges"
+        className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]"
+      >
+        <KpiCard
+          label={
+            roleId === 'ACT-06'
+              ? 'Phí đối tác chờ xử lý'
+              : 'Khoản phí chờ xử lý'
+          }
+          value={pendingCharges.length}
+          unit="khoản"
+          variant={pendingCharges.length > 0 ? 'warning' : 'neutral'}
+          icon={<Receipt className="w-4 h-4" />}
+          sublabel="Nháp, Tạm giữ & Chờ kiểm tra chứng từ"
+        />
+      </Link>
+    );
+  }
+
+  const signalCards: React.ReactNode[] = [];
+
+  if (canSeeIntegrations || canSeeK03) {
+    const relevantExceptions = openExceptions.filter((e) =>
+      e.source === 'K03_RECONCILIATION' ? canSeeK03 : canSeeIntegrations
+    );
+    signalCards.push(
+      <Link
+        key="exceptions"
+        to={canSeeIntegrations ? '/admin/integrations' : '/employment/k03'}
+        className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]"
+      >
+        <KpiCard
+          label="Hàng chờ ngoại lệ mở"
+          value={relevantExceptions.length}
+          unit="mục"
+          variant={relevantExceptions.length > 0 ? 'danger' : 'neutral'}
+          icon={<AlertTriangle className="w-4 h-4" />}
+          sublabel={
+            canSeeIntegrations
+              ? 'Workspace, Batch INT-03, K03 & Event Conflict'
+              : 'Ngoại lệ đối soát đi làm 30 ngày'
+          }
+        />
+      </Link>
+    );
+  }
+
+  if (canSeeIntegrations && canReadOutbox) {
+    signalCards.push(
+      <Link
+        key="outbox"
+        to="/admin/integrations"
+        className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]"
+      >
+        <KpiCard
+          label="Sự kiện Outbox (INT-01/04)"
+          value={eventOutbox.length}
+          unit="sự kiện"
+          variant="neutral"
+          icon={<Briefcase className="w-4 h-4" />}
+          sublabel="Sự kiện đồng bộ trong phạm vi quyền"
+        />
+      </Link>
+    );
+  }
+
+  const slaCardContent = (
+    <KpiCard
+      label="Thông báo cảnh báo SLA"
+      value={notifications.length}
+      unit="thông báo"
+      variant={notifications.some((n) => n.isEscalation) ? 'warning' : 'neutral'}
+      icon={<Bell className="w-4 h-4" />}
+      sublabel="Cảnh báo quá hạn tự động (không chứa PII)"
+    />
+  );
+
+  signalCards.push(
+    canSeeIntegrations ? (
+      <Link
+        key="sla"
+        to="/admin/integrations"
+        className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]"
+      >
+        {slaCardContent}
+      </Link>
+    ) : (
+      <div key="sla">{slaCardContent}</div>
+    )
+  );
 
   const visibleHubs = hubs.filter((h) => isHubVisible(h.hubId));
   const scopeLabel = currentRole.hubScope.includes('ALL')
@@ -164,7 +395,7 @@ export const OpsOverviewPage: React.FC = () => {
                 Trang tuyển dụng
               </Button>
             </Link>
-            {!currentRole.readOnly && (
+            {!currentRole.readOnly && canSeeIntake && (
               <Link to="/ats/intake" className="flex-1 sm:flex-none">
                 <Button
                   variant="primary"
@@ -179,83 +410,35 @@ export const OpsOverviewPage: React.FC = () => {
         }
       />
 
-      {/* Row 1: Core Operational KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Link to="/crm/customers" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
-          <KpiCard
-            label="Khách hàng & Đơn tuyển mở"
-            value={`${visibleCustomers.length} / ${openReqs.length}`}
-            unit="KH / đơn"
-            variant="hero"
-            icon={<Building2 className="w-4 h-4" />}
-            sublabel="Trong phạm vi Hub được cấp"
-          />
-        </Link>
-        <Link to="/ats/d1" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
-          <KpiCard
-            label="Chờ duyệt D1 & Tranh chấp"
-            value={`${pendingD1.length} / ${openDisputes.length}`}
-            unit="D1 / DSP"
-            variant={pendingD1.length + openDisputes.length > 0 ? 'warning' : 'neutral'}
-            icon={<AlertCircle className="w-4 h-4" />}
-            sublabel="Đề nghị D1 & Tranh chấp VMS đang mở"
-          />
-        </Link>
-        <Link to="/employment/k03" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
-          <KpiCard
-            label="Mốc K03A đủ tuổi D30"
-            value={`${achievedD30}/${matureD30.length}`}
-            unit="đạt"
-            variant="neutral"
-            icon={<CheckCircle2 className="w-4 h-4" />}
-            sublabel={`${visiblePlacements.length} lượt nhận việc đang theo dõi`}
-          />
-        </Link>
-        <Link to="/commercial/charges" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
-          <KpiCard
-            label="Khoản phí chờ xử lý"
-            value={pendingCharges.length}
-            unit="khoản"
-            variant={pendingCharges.length > 0 ? 'warning' : 'neutral'}
-            icon={<Receipt className="w-4 h-4" />}
-            sublabel="Nháp, Tạm giữ & Chờ kiểm tra chứng từ"
-          />
-        </Link>
-      </div>
+      {/* Row 1: Role-Filtered Operational KPIs */}
+      {kpiCards.length > 0 && (
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 ${
+            kpiCards.length >= 4
+              ? 'lg:grid-cols-4'
+              : kpiCards.length === 3
+              ? 'lg:grid-cols-3'
+              : ''
+          } gap-4`}
+        >
+          {kpiCards}
+        </div>
+      )}
 
-      {/* Row 2: Governance & Integration Signals */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Link to="/admin/integrations" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
-          <KpiCard
-            label="Hàng chờ ngoại lệ mở"
-            value={openExceptions.length}
-            unit="mục"
-            variant={openExceptions.length > 0 ? 'danger' : 'neutral'}
-            icon={<AlertTriangle className="w-4 h-4" />}
-            sublabel="Workspace, Batch INT-03, K03 & Event Conflict"
-          />
-        </Link>
-        <Link to="/admin/integrations" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
-          <KpiCard
-            label="Sự kiện Outbox (INT-01/04)"
-            value={eventOutbox.length}
-            unit="sự kiện"
-            variant="neutral"
-            icon={<Briefcase className="w-4 h-4" />}
-            sublabel="Đồng bộ KPI, Tài chính & Web"
-          />
-        </Link>
-        <Link to="/admin/integrations" className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]">
-          <KpiCard
-            label="Thông báo cảnh báo SLA"
-            value={notifications.length}
-            unit="thông báo"
-            variant={notifications.some((n) => n.isEscalation) ? 'warning' : 'neutral'}
-            icon={<Bell className="w-4 h-4" />}
-            sublabel="Cảnh báo quá hạn tự động (không chứa PII)"
-          />
-        </Link>
-      </div>
+      {/* Row 2: Role-Filtered Governance & Integration Signals */}
+      {signalCards.length > 0 && (
+        <div
+          className={`grid grid-cols-1 ${
+            signalCards.length >= 3
+              ? 'sm:grid-cols-3'
+              : signalCards.length === 2
+              ? 'sm:grid-cols-2'
+              : ''
+          } gap-4`}
+        >
+          {signalCards}
+        </div>
+      )}
 
       {/* Main Action Queue (Hero) + Regional Progress */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -343,16 +526,18 @@ export const OpsOverviewPage: React.FC = () => {
               })}
             </CardBody>
           </div>
-          <div className="px-4 sm:px-5 py-3 border-t border-[#E2E8F0] bg-[#F8FAFC] rounded-b-xl flex items-center justify-between text-xs">
-            <span className="text-[#64748B]">Báo cáo tài chính &amp; chốt sổ</span>
-            <Link
-              to="/commercial/period-lock"
-              className="font-semibold text-[#1D5CE5] hover:underline inline-flex items-center gap-1"
-            >
-              Xem chốt kỳ
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
+          {canSeePeriodLock && (
+            <div className="px-4 sm:px-5 py-3 border-t border-[#E2E8F0] bg-[#F8FAFC] rounded-b-xl flex items-center justify-between text-xs">
+              <span className="text-[#64748B]">Báo cáo tài chính &amp; chốt sổ</span>
+              <Link
+                to="/commercial/period-lock"
+                className="font-semibold text-[#1D5CE5] hover:underline inline-flex items-center gap-1"
+              >
+                Xem chốt kỳ
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          )}
         </Card>
       </div>
     </div>
