@@ -357,17 +357,13 @@ export const OpsOverviewPage: React.FC = () => {
   );
 
   signalCards.push(
-    canSeeIntegrations ? (
-      <Link
-        key="sla"
-        to="/admin/integrations"
-        className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]"
-      >
-        {slaCardContent}
-      </Link>
-    ) : (
-      <div key="sla">{slaCardContent}</div>
-    )
+    <Link
+      key="sla"
+      to="/notifications"
+      className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1D5CE5]"
+    >
+      {slaCardContent}
+    </Link>
   );
 
   const visibleHubs = hubs.filter((h) => isHubVisible(h.hubId));

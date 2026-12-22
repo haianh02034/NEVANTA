@@ -158,7 +158,7 @@ export const PartnersPage: React.FC = () => {
   const canAllocate = ['ACT-02', 'ACT-06', 'ACT-12'].includes(currentRole.roleId);
   const canRefer = ['ACT-06', 'ACT-02', 'ACT-12'].includes(currentRole.roleId);
 
-  const formatVnd = (n: number) => `${n.toLocaleString('vi-VN')} đ`;
+  const formatVnd = (n: number) => `${n.toLocaleString('vi-VN')}\u00A0đ`;
 
   const handleCreatePartnerWithTerm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -385,7 +385,7 @@ export const PartnersPage: React.FC = () => {
                 header: 'Phí nhận việc',
                 align: 'right',
                 render: (p) => (
-                  <span className="font-semibold text-[#1D5CE5] tabular-nums">
+                  <span className="font-semibold text-[#1D5CE5] tabular-nums whitespace-nowrap">
                     {formatVnd(p.d1FeeAmount)}
                   </span>
                 ),

@@ -63,6 +63,22 @@ const AppRoutes: React.FC = () => (
             <Routes>
               <Route path="/" element={<Navigate to="/ops" replace />} />
               <Route path="/ops" element={<OpsOverviewPage />} />
+              <Route
+                path="/notifications"
+                element={resolvePage('./pages/NotificationsPage.tsx', {
+                  title: 'Trung tâm Thông báo',
+                  subtitle: 'Cảnh báo SLA, nhắc mốc D7/D30/D60/D90 và thay đổi nghiệp vụ.',
+                  owner: '@ops-ui',
+                })}
+              />
+              <Route
+                path="/profile"
+                element={resolvePage('./pages/ProfilePage.tsx', {
+                  title: 'Hồ sơ cá nhân',
+                  subtitle: 'Quản lý và chỉnh sửa thông tin cá nhân của bạn.',
+                  owner: '@ops-ui',
+                })}
+              />
 
               {/* CRM & Web Publications (@portal-ui) */}
               <Route

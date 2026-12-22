@@ -1,4 +1,4 @@
-import type { AccessPolicy, ActorRoleId, AppSetting, ApprovalRecord, AuditLogEntry, DataExportRequest, DataRequest, EventInboxItem, EventOutboxItem, ExceptionQueueItem, IntegrationBatch, IntegrationBatchLine, NevantaUser, NotificationItem, OnBehalfOfMeta, RetentionPolicy, RoleAssignment, ScopeGrant, WorkspaceDocument } from '../../types/domain';
+import type { AccessPolicy, ActorRoleId, AppSetting, ApprovalRecord, AuditLogEntry, DataExportRequest, DataRequest, EventInboxItem, EventOutboxItem, ExceptionQueueItem, IntegrationBatch, IntegrationBatchLine, NevantaUser, NotificationItem, NotificationPreferences, OnBehalfOfMeta, RetentionPolicy, RoleAssignment, ScopeGrant, WorkspaceDocument } from '../../types/domain';
 import { type DbRow, str, optStr, num, bool, strArr, obj, dateSlice } from './shared';
 
 export function mapNevantaUser(r: DbRow): NevantaUser {
@@ -248,18 +248,39 @@ export function mapEventOutbox(r: DbRow): EventOutboxItem {
 }
 
 export function mapNotification(r: DbRow): NotificationItem {
+  const sev = str(r.severity, 'INFO');
   return {
     notificationId: str(r.notification_id),
     recipientId: str(r.recipient_id),
+    recipientName: optStr(r.recipient_name),
     recipientRole: optStr(r.recipient_role),
     category: str(r.category),
     objectType: str(r.object_type),
     objectId: str(r.object_id),
     title: str(r.title),
     body: str(r.body),
+    severity: (sev === 'WARNING' || sev === 'CRITICAL' ? sev : 'INFO') as NotificationItem['severity'],
     isEscalation: bool(r.is_escalation, false),
     isRead: bool(r.is_read, false),
+    readAt: optStr(r.read_at),
+    archivedAt: optStr(r.archived_at),
+    expiresAt: optStr(r.expires_at),
+    hubId: optStr(r.hub_id),
+    actionUrl: optStr(r.action_url),
+    actorId: optStr(r.actor_id),
+    dedupeKey: optStr(r.dedupe_key),
+    metadata: obj(r.metadata),
     createdAt: str(r.created_at),
+  };
+}
+
+export function mapNotificationPreferences(r: DbRow): NotificationPreferences {
+  return {
+    userId: str(r.user_id),
+    mutedCategories: strArr(r.muted_categories),
+    realtimeToastEnabled: bool(r.realtime_toast_enabled, true),
+    escalationSoundEnabled: bool(r.escalation_sound_enabled, false),
+    updatedAt: optStr(r.updated_at),
   };
 }
 

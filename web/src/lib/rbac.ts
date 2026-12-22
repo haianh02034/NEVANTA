@@ -10,6 +10,7 @@ import type { ActorRoleId } from '../types/domain/auth';
  */
 export const ROUTE_ALLOWED_ROLES: Record<string, readonly ActorRoleId[] | undefined> = {
   '/ops': undefined,
+  '/notifications': undefined,
 
   // 1. Đơn tuyển & Nguồn
   '/crm/customers': ['ACT-01', 'ACT-02', 'ACT-03', 'ACT-12', 'ACT-13'],

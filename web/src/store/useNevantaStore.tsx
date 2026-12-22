@@ -108,6 +108,7 @@ import { useQualityActions } from './actions/useQualityActions';
 import { useEmploymentActions } from './actions/useEmploymentActions';
 import { useFinanceActions } from './actions/useFinanceActions';
 import { useGovernanceActions } from './actions/useGovernanceActions';
+import { useNotificationActions } from './actions/useNotificationActions';
 
 const NevantaStoreContext = createContext<NevantaStoreValue | null>(null);
 
@@ -193,6 +194,11 @@ export const NevantaStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [eventInbox, setEventInbox] = useState<EventInboxItem[]>([]);
   const [eventOutbox, setEventOutbox] = useState<EventOutboxItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notificationPreferences, setNotificationPreferences] =
+    useState<import('../types/domain').NotificationPreferences | null>(null);
+  const [latestLiveNotification, setLatestLiveNotification] = useState<NotificationItem | null>(
+    null
+  );
   const [appSettings, setAppSettings] = useState<AppSetting[]>([]);
 
   const clearInternalState = useCallback(() => {
@@ -771,6 +777,131 @@ export const NevantaStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const employmentActions = useEmploymentActions(callRpc);
   const financeActions = useFinanceActions(callRpc);
   const governanceActions = useGovernanceActions(callRpc);
+  const notificationActions = useNotificationActions({
+    userId: currentRole.userId,
+    notifications,
+    setNotifications,
+    notificationPreferences,
+    setNotificationPreferences,
+  });
+
+  const dismissLiveNotification = useCallback(() => setLatestLiveNotification(null), []);
+
+  const myNotifications = useMemo(
+    () => notifications.filter((n) => n.recipientId === currentRole.userId && !n.archivedAt),
+    [notifications, currentRole.userId]
+  );
+
+  const unreadNotificationCount = useMemo(
+    () => myNotifications.filter((n) => !n.isRead).length,
+    [myNotifications]
+  );
+
+  const hasCriticalUnread = useMemo(
+    () => myNotifications.some((n) => !n.isRead && (n.severity === 'CRITICAL' || n.isEscalation)),
+    [myNotifications]
+  );
+
+  // Load personal notification preferences
+  useEffect(() => {
+    if (!isAuthenticated || !currentRole.userId) {
+      setNotificationPreferences(null);
+      return;
+    }
+    let active = true;
+    void supabase
+      .from('notification_preferences')
+      .select('*')
+      .eq('user_id', currentRole.userId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active) return;
+        if (data) {
+          setNotificationPreferences(M.mapNotificationPreferences(data as Record<string, unknown>));
+        } else {
+          setNotificationPreferences({
+            userId: currentRole.userId,
+            mutedCategories: [],
+            realtimeToastEnabled: true,
+            escalationSoundEnabled: false,
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, currentRole.userId]);
+
+  // Supabase Realtime channel for instant multi-tab notifications sync
+  useEffect(() => {
+    if (!isAuthenticated || !currentRole.userId) return;
+    const channel = supabase
+      .channel(`ntf:${currentRole.userId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'notifications',
+          filter: `recipient_id=eq.${currentRole.userId}`,
+        },
+        (payload) => {
+          const item = M.mapNotification(payload.new as Record<string, unknown>);
+          setNotifications((prev) => {
+            if (prev.some((n) => n.notificationId === item.notificationId)) return prev;
+            return [item, ...prev];
+          });
+          const muted = notificationPreferences?.mutedCategories ?? [];
+          const toastOn = notificationPreferences?.realtimeToastEnabled ?? true;
+          const isCritical = item.severity === 'CRITICAL' || item.isEscalation;
+          if ((toastOn && !muted.includes(item.category)) || isCritical) {
+            setLatestLiveNotification(item);
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'notifications',
+          filter: `recipient_id=eq.${currentRole.userId}`,
+        },
+        (payload) => {
+          const updated = M.mapNotification(payload.new as Record<string, unknown>);
+          setNotifications((prev) =>
+            prev.map((n) => (n.notificationId === updated.notificationId ? updated : n))
+          );
+        }
+      )
+      .subscribe();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void supabase
+          .from('notifications')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(50)
+          .then(({ data }) => {
+            if (data) {
+              setNotifications((data as Record<string, unknown>[]).map(M.mapNotification));
+            }
+          });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      void supabase.removeChannel(channel);
+    };
+  }, [
+    isAuthenticated,
+    currentRole.userId,
+    notificationPreferences?.mutedCategories,
+    notificationPreferences?.realtimeToastEnabled,
+  ]);
 
   const value: NevantaStoreValue = useMemo(
     () => ({
@@ -867,6 +998,12 @@ export const NevantaStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
       eventInbox,
       eventOutbox,
       notifications,
+      myNotifications,
+      unreadNotificationCount,
+      hasCriticalUnread,
+      notificationPreferences,
+      latestLiveNotification,
+      dismissLiveNotification,
       appSettings,
       ingestPersonPii,
       ...crmWebActions,
@@ -876,6 +1013,7 @@ export const NevantaStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
       ...employmentActions,
       ...financeActions,
       ...governanceActions,
+      ...notificationActions,
       revealPersonPii,
       setAppSetting,
     }),
@@ -971,6 +1109,12 @@ export const NevantaStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
       eventInbox,
       eventOutbox,
       notifications,
+      myNotifications,
+      unreadNotificationCount,
+      hasCriticalUnread,
+      notificationPreferences,
+      latestLiveNotification,
+      dismissLiveNotification,
       appSettings,
       ingestPersonPii,
       crmWebActions,
@@ -980,6 +1124,7 @@ export const NevantaStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
       employmentActions,
       financeActions,
       governanceActions,
+      notificationActions,
       revealPersonPii,
       setAppSetting,
     ]

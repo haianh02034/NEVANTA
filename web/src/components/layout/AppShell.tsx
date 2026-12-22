@@ -35,11 +35,18 @@ import {
   LogOut,
   Loader2,
   AlertTriangle,
+  HelpCircle,
+  Compass,
+  User,
 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import { isUatSwitcherEnabled } from '../../lib/supabase';
 import { canAccessRoute } from '../../lib/rbac';
 import { StatusPill } from '../ui/StatusPill';
+import { NavigationGuideModal } from './NavigationGuideModal';
+import { SpotlightTour, type SpotlightStep } from './SpotlightTour';
+import { NotificationBell } from '../notifications/NotificationBell';
+import { RealtimeNotificationToast } from '../notifications/RealtimeNotificationToast';
 
 type BadgeKey = 'pendingD1' | 'pendingJds' | 'pendingK03' | 'pendingDisputes';
 
@@ -161,6 +168,7 @@ const MOBILE_QUICK_ITEMS: NavItem[] = [
 ];
 
 const NAV_STORAGE_PREFIX = 'nevanta.sidebar.openGroups.v1';
+const NAV_GUIDE_STORAGE_PREFIX = 'nevanta.navGuide.seen.v1';
 
 function findGroupIdByPath(pathname: string): string | undefined {
   return NAV_GROUPS.find((g) => g.items.some((i) => i.to === pathname))?.id;
@@ -192,6 +200,8 @@ function saveStoredGroupPrefs(storageKey: string, prefs: Record<string, boolean>
 
 const ROUTE_BREADCRUMBS: Record<string, [string, string]> = {
   '/ops': ['Tổng quan', 'Tổng quan hôm nay'],
+  '/notifications': ['Tổng quan', 'Trung tâm Thông báo'],
+  '/profile': ['Tài khoản', 'Hồ sơ cá nhân'],
   '/crm/customers': ['Đơn tuyển & Nguồn', 'Nhà máy & Đơn tuyển'],
   '/crm/jds': ['Đơn tuyển & Nguồn', 'Tin tuyển dụng (JD)'],
   '/web-publications': ['Đơn tuyển & Nguồn', 'Đăng tin lên Website'],
@@ -241,10 +251,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [roleError, setRoleError] = useState<string | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const [navGuideOpen, setNavGuideOpen] = useState(false);
+  const [spotlightOpen, setSpotlightOpen] = useState(false);
 
   const uatSwitcherVisible = isUatSwitcherEnabled();
 
   const userStorageKey = `${NAV_STORAGE_PREFIX}:${currentRole.userId || currentRole.roleId}`;
+  const navGuideStorageKey = `${NAV_GUIDE_STORAGE_PREFIX}:${currentRole.userId || currentRole.roleId}`;
   const activeGroupId = useMemo(() => findGroupIdByPath(location.pathname), [location.pathname]);
 
   const hasSupportException = useMemo(
@@ -297,6 +311,95 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   useEffect(() => {
     setMobileDrawerOpen(false);
   }, [location.pathname]);
+
+  const spotlightSteps: SpotlightStep[] = useMemo(
+    () => [
+      {
+        selector: '[data-tour="brand-logo"]',
+        title: 'Logo NEVANTA',
+        description:
+          'Bấm vào logo ở góc trên bên trái bất kỳ lúc nào để quay về trang Tổng quan hôm nay (/ops).',
+        placement: 'right',
+      },
+      {
+        selector: '[data-tour="sidebar-nav"]',
+        title: 'Danh sách chức năng theo vai trò',
+        description:
+          'Bấm vào tiêu đề từng nhóm để đóng/mở. Các số màu cam cho biết số hồ sơ hoặc việc đang chờ bạn xử lý.',
+        placement: 'right',
+      },
+      {
+        selector: '[data-tour="sidebar-collapse"]',
+        title: 'Thu gọn / Mở rộng menu',
+        description:
+          'Khi thu gọn, chỉ cần di chuột vào các biểu tượng là menu tự sổ ra. Bấm chọn trang xong, menu sẽ tự thu vào.',
+        placement: 'right',
+      },
+      {
+        selector: '[data-tour="main-workspace"]',
+        title: 'Khu vực làm việc chính',
+        description:
+          'Đây là nơi hiển thị bảng dữ liệu, biểu mẫu và chi tiết nghiệp vụ của trang bạn đang chọn. Hãy bấm vào từng dòng trong bảng để xem chi tiết bên phải.',
+        placement: 'top',
+      },
+      {
+        selector: '[data-tour="topbar-notifications"]',
+        title: 'Chuông thông báo',
+        description:
+          'Xem cảnh báo SLA, nhắc mốc D7/D30/D60/D90 và các việc mới giao. Bấm vào từng mục để mở thẳng trang xử lý.',
+        placement: 'left',
+      },
+      {
+        selector: '[data-tour="topbar-role"]',
+        title: 'Tài khoản & Vai trò',
+        description:
+          'Xem thông tin tài khoản, phạm vi khu vực đang phụ trách hoặc đăng xuất tại đây.',
+        placement: 'left',
+      },
+      {
+        selector: '[data-tour="sidebar-pages-guide"]',
+        title: 'Nhiệm vụ từng trang',
+        description:
+          'Bấm vào đây để xem danh sách toàn bộ các trang bạn được phép truy cập và nhiệm vụ của từng trang.',
+        placement: 'right',
+      },
+      {
+        selector: '[data-tour="sidebar-guide"]',
+        title: 'Chỉ dẫn thao tác',
+        description:
+          'Bất kỳ lúc nào muốn chạy lại hướng dẫn bo khung từng bước này, hãy bấm nút Chỉ dẫn thao tác.',
+        placement: 'right',
+      },
+    ],
+    []
+  );
+
+  // Hiển thị hướng dẫn lần đầu đăng nhập theo từng vai trò/người dùng
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const seen = window.localStorage.getItem(navGuideStorageKey);
+      if (!seen) {
+        setSpotlightOpen(true);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [navGuideStorageKey]);
+
+  const handleCloseSpotlight = () => {
+    setSpotlightOpen(false);
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(navGuideStorageKey, '1');
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleCloseNavGuide = () => {
+    setNavGuideOpen(false);
+  };
 
   const isGroupOpen = (group: NavGroup): boolean => {
     if (!group.collapsible) return true;
@@ -392,7 +495,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   };
 
   const renderSidebarContent = (isDrawer: boolean) => {
-    const compact = !isDrawer && sidebarCollapsed;
+    const compact = !isDrawer && sidebarCollapsed && !sidebarHovered;
     return (
       <>
         {/* Brand Header 56px */}
@@ -401,7 +504,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             compact ? 'justify-center px-2' : 'justify-between px-4'
           }`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <Link
+            to="/ops"
+            data-tour={!isDrawer ? 'brand-logo' : undefined}
+            onClick={() => {
+              if (sidebarCollapsed) setSidebarHovered(false);
+              if (isDrawer) setMobileDrawerOpen(false);
+            }}
+            title="Về trang Tổng quan hôm nay"
+            className="flex items-center gap-2.5 min-w-0 rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
+          >
             <div className="w-8 h-8 rounded-lg bg-[#17284E] flex items-center justify-center shrink-0">
               <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" aria-hidden="true">
                 <circle cx="8" cy="8" r="3.5" fill="#60A5FA" />
@@ -420,7 +532,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </p>
               </div>
             )}
-          </div>
+          </Link>
           {isDrawer && (
             <button
               type="button"
@@ -434,7 +546,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </div>
 
         {/* Unified End-to-End Flow Navigation */}
-        <nav aria-label="Điều hướng chính" className="flex-1 overflow-y-auto px-2.5 py-2.5 space-y-2">
+        <nav
+          aria-label="Điều hướng chính"
+          data-tour={!isDrawer ? 'sidebar-nav' : undefined}
+          className="flex-1 overflow-y-auto px-2.5 py-2.5 space-y-2"
+        >
           {visibleGroups.map((group, groupIndex) => {
             const isCollapsible = Boolean(group.collapsible) && !compact;
             const isActiveGroup = group.id === activeGroupId;
@@ -511,6 +627,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                         <NavLink
                           key={item.to}
                           to={item.to}
+                          onClick={() => {
+                            if (sidebarCollapsed) setSidebarHovered(false);
+                          }}
                           title={compact ? item.label : undefined}
                           className={({ isActive }) =>
                             `min-h-[40px] lg:min-h-[36px] rounded-lg flex items-center text-[13px] font-medium transition-colors duration-200 cursor-pointer ${
@@ -561,10 +680,52 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             {!compact && <ExternalLink className="w-3.5 h-3.5 text-[#7C8FB0] shrink-0" />}
           </Link>
 
+          <button
+            type="button"
+            data-tour={!isDrawer ? 'sidebar-pages-guide' : undefined}
+            onClick={() => {
+              if (sidebarCollapsed) setSidebarHovered(false);
+              if (isDrawer) setMobileDrawerOpen(false);
+              setNavGuideOpen(true);
+            }}
+            title={compact ? 'Nhiệm vụ từng trang' : undefined}
+            className={`w-full min-h-[40px] lg:min-h-[36px] rounded-lg flex items-center text-xs font-medium text-[#CBD5E1] hover:bg-[#17284E] hover:text-white transition-colors duration-200 cursor-pointer ${
+              compact ? 'justify-center px-2' : 'gap-2 px-2.5'
+            }`}
+          >
+            <HelpCircle className="w-4 h-4 text-[#60A5FA] shrink-0" />
+            {!compact && <span className="truncate">Nhiệm vụ từng trang</span>}
+          </button>
+
+          <button
+            type="button"
+            data-tour={!isDrawer ? 'sidebar-guide' : undefined}
+            onClick={() => {
+              if (sidebarCollapsed) setSidebarHovered(false);
+              if (isDrawer) {
+                setMobileDrawerOpen(false);
+                setNavGuideOpen(true);
+              } else {
+                setSpotlightOpen(true);
+              }
+            }}
+            title={compact ? 'Chỉ dẫn thao tác' : undefined}
+            className={`w-full min-h-[40px] lg:min-h-[36px] rounded-lg flex items-center text-xs font-medium text-[#CBD5E1] hover:bg-[#17284E] hover:text-white transition-colors duration-200 cursor-pointer ${
+              compact ? 'justify-center px-2' : 'gap-2 px-2.5'
+            }`}
+          >
+            <Compass className="w-4 h-4 text-[#60A5FA] shrink-0" />
+            {!compact && <span className="truncate">Chỉ dẫn thao tác</span>}
+          </button>
+
           {!isDrawer && (
             <button
               type="button"
-              onClick={() => setSidebarCollapsed((c) => !c)}
+              data-tour="sidebar-collapse"
+              onClick={() => {
+                setSidebarHovered(false);
+                setSidebarCollapsed((c) => !c);
+              }}
               className={`w-full h-9 rounded-lg flex items-center text-xs font-medium text-[#7C8FB0] hover:bg-[#17284E] hover:text-white transition-colors duration-200 cursor-pointer ${
                 compact ? 'justify-center px-2' : 'gap-2 px-2.5'
               }`}
@@ -587,10 +748,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   return (
     <div className="min-h-screen flex bg-[#F4F7FB] overflow-x-hidden">
-      {/* Desktop (256px) & Laptop (224px / collapsible 72px) Fixed Sidebar */}
+      {/* Desktop (256px) & Laptop (224px / collapsible 72px, hover-to-expand overlay) Fixed Sidebar */}
       <aside
+        onMouseEnter={() => {
+          if (sidebarCollapsed) setSidebarHovered(true);
+        }}
+        onMouseLeave={() => setSidebarHovered(false)}
         className={`hidden lg:flex flex-col fixed inset-y-0 left-0 z-30 bg-[#0F1D3D] text-[#CBD5E1] transition-[width] duration-200 ${
-          sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-[224px] xl:w-[256px]'
+          sidebarCollapsed && !sidebarHovered
+            ? 'lg:w-[72px]'
+            : sidebarCollapsed && sidebarHovered
+            ? 'lg:w-[224px] xl:w-[256px] shadow-xl'
+            : 'lg:w-[224px] xl:w-[256px]'
         }`}
       >
         {renderSidebarContent(false)}
@@ -650,7 +819,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <StatusPill label={scopeLabel} tone="info" />
             </div>
 
-            <div className="relative">
+            <NotificationBell />
+
+            <div className="relative" data-tour="topbar-role">
               <button
                 type="button"
                 onClick={() => setRoleMenuOpen((v) => !v)}
@@ -751,7 +922,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       />
                     </div>
 
-                    <div className="p-2 bg-white border-t border-[#E2E8F0]">
+                    <div className="p-2 bg-white border-t border-[#E2E8F0] space-y-1">
+                      <Link
+                        to="/profile"
+                        onClick={() => setRoleMenuOpen(false)}
+                        className="w-full min-h-[36px] px-3 rounded-lg text-xs font-semibold text-[#0F172A] hover:bg-[#F1F5F9] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <User className="w-3.5 h-3.5 text-[#1D5CE5]" />
+                        Hồ sơ cá nhân
+                      </Link>
                       <button
                         type="button"
                         onClick={() => {
@@ -804,7 +983,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         )}
 
         {/* Main Responsive Viewport (pb-20 on Mobile for bottom bar) */}
-        <main className="flex-1 px-4 py-4 pb-20 md:px-5 md:py-5 md:pb-6 lg:px-6 xl:px-8 xl:py-6 space-y-5 max-w-7xl w-full mx-auto min-w-0">
+        <main
+          data-tour="main-workspace"
+          className="flex-1 px-4 py-4 pb-20 md:px-5 md:py-5 md:pb-6 lg:px-6 xl:px-8 xl:py-6 space-y-5 max-w-7xl w-full mx-auto min-w-0"
+        >
           {children}
         </main>
       </div>
@@ -837,6 +1019,21 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <span>Menu</span>
         </button>
       </nav>
+      <NavigationGuideModal
+        open={navGuideOpen}
+        onClose={handleCloseNavGuide}
+        roleName={cleanRoleTitle}
+        roleId={currentRole.roleId}
+        groups={visibleGroups}
+      />
+
+      <SpotlightTour
+        open={spotlightOpen}
+        onClose={handleCloseSpotlight}
+        steps={spotlightSteps}
+      />
+
+      <RealtimeNotificationToast />
     </div>
   );
 };

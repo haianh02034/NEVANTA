@@ -228,18 +228,49 @@ export interface EventOutboxItem {
   publishedAt?: string;
 }
 
+export type NotificationSeverity = 'INFO' | 'WARNING' | 'CRITICAL';
+
 export interface NotificationItem {
   notificationId: string;
   recipientId: string;
+  recipientName?: string;
   recipientRole?: string;
   category: string;
   objectType: string;
   objectId: string;
   title: string;
   body: string;
+  severity: NotificationSeverity;
   isEscalation: boolean;
   isRead: boolean;
+  readAt?: string;
+  archivedAt?: string;
+  expiresAt?: string;
+  hubId?: string;
+  actionUrl?: string;
+  actorId?: string;
+  dedupeKey?: string;
+  metadata?: Record<string, unknown>;
   createdAt: string;
+}
+
+export interface NotificationPreferences {
+  userId: string;
+  mutedCategories: string[];
+  realtimeToastEnabled: boolean;
+  escalationSoundEnabled: boolean;
+  updatedAt?: string;
+}
+
+export interface NotificationListQuery {
+  scope?: 'MINE' | 'SYSTEM';
+  status?: 'ALL' | 'UNREAD' | 'READ' | 'ARCHIVED';
+  category?: string;
+  severity?: NotificationSeverity | '';
+  search?: string;
+  limit?: number;
+  cursorCreatedAt?: string;
+  cursorId?: string;
 }
 
 export interface AppSetting {

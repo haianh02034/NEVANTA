@@ -253,6 +253,12 @@ export interface NevantaStoreValue {
   eventInbox: EventInboxItem[];
   eventOutbox: EventOutboxItem[];
   notifications: NotificationItem[];
+  myNotifications: NotificationItem[];
+  unreadNotificationCount: number;
+  hasCriticalUnread: boolean;
+  notificationPreferences: import('../types/domain').NotificationPreferences | null;
+  latestLiveNotification: NotificationItem | null;
+  dismissLiveNotification: () => void;
   appSettings: AppSetting[];
 
   // PII Vault Actions
@@ -584,5 +590,16 @@ export interface NevantaStoreValue {
     action: 'CHECK' | 'RUN_TRIAL' | 'EXECUTE' | 'ROLLBACK',
     payload?: Record<string, unknown>
   ) => Promise<ActionResult<{ gatePassed: boolean; backupId?: string; batchId?: string }>>;
+
+  // Production Notifications Actions
+  markNotificationRead: (notificationId: string, isRead?: boolean) => Promise<ActionResult>;
+  markAllNotificationsRead: (category?: string) => Promise<ActionResult>;
+  archiveNotification: (notificationId: string) => Promise<ActionResult>;
+  listNotifications: (
+    query?: import('../types/domain').NotificationListQuery
+  ) => Promise<ActionResult<NotificationItem[]>>;
+  updateNotificationPreferences: (
+    patch: Partial<Omit<import('../types/domain').NotificationPreferences, 'userId'>>
+  ) => Promise<ActionResult>;
 }
 

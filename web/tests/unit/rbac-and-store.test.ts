@@ -71,7 +71,7 @@ describe('Wave 1 RBAC Matrix, Non-Swallowing safeSelect & Migration 0008 Static 
     const act09Allowed = Object.keys(ROUTE_ALLOWED_ROLES).filter((r) =>
       canAccessRoute(r, 'ACT-09')
     );
-    expect(act09Allowed.sort()).toEqual(['/crm/jds', '/ops', '/web-publications']);
+    expect(act09Allowed.sort()).toEqual(['/crm/jds', '/notifications', '/ops', '/web-publications']);
 
     // Project Director (ACT-12) & Auditor (ACT-13) can access all 23 routes
     for (const route of Object.keys(ROUTE_ALLOWED_ROLES)) {
