@@ -280,18 +280,24 @@ export const NevantaStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setDataLoading(true);
     setLoadError(null);
     try {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
       const [hubRes, pubRes, contentRes] = await Promise.all([
-        supabase.from('hubs').select('*').order('hub_id', { ascending: true }),
+        supabase
+          .from('hubs')
+          .select('hub_id, code, name, region, address, status')
+          .order('hub_id', { ascending: true }),
         supabase
           .from('web_publications')
-          .select('*')
+          .select(
+            'publication_id, content_group_id, slug, locale, hub_id, hub_name, location_vi, location_en, title_vi, title_en, summary_vi, summary_en, requirements_vi, requirements_en, benefits_vi, benefits_en, salary_display_vi, salary_display_en, shift_vi, shift_en, status, published_at, valid_from, valid_to'
+          )
           .eq('status', 'PUBLISHED')
+          .lte('valid_from', today)
           .gte('valid_to', today)
           .order('published_at', { ascending: false }),
         supabase
           .from('web_contents')
-          .select('*')
+          .select('content_id, content_group_id, locale, title, body, status, content_version, created_at')
           .eq('status', 'PUBLISHED')
           .order('created_at', { ascending: false }),
       ]);

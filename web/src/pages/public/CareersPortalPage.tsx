@@ -316,15 +316,31 @@ export const CareersPortalPage: React.FC = () => {
           ===================================================================== */}
       <section className="relative bg-[#064FBC] text-[#FFFFFF] overflow-hidden">
         {/* Background Industrial Park Photo with Machin Blue-Charcoal Scrim */}
-        <img
-          src="/images/hero-factory-vn.jpg"
-          alt={
-            isVi
-              ? 'Khu công nghiệp công nghệ cao tại Hải Phòng, Việt Nam'
-              : 'Modern industrial manufacturing park in Hai Phong, Vietnam'
-          }
-          className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center opacity-40 mix-blend-luminosity"
-        />
+        <picture>
+          <source
+            type="image/avif"
+            srcSet="/images/opt/hero-factory-vn-640.avif 640w, /images/opt/hero-factory-vn-1024.avif 1024w"
+            sizes="100vw"
+          />
+          <source
+            type="image/webp"
+            srcSet="/images/opt/hero-factory-vn-640.webp 640w, /images/opt/hero-factory-vn-1024.webp 1024w"
+            sizes="100vw"
+          />
+          <img
+            src="/images/opt/hero-factory-vn-1024.webp"
+            width={1024}
+            height={576}
+            fetchPriority="high"
+            decoding="async"
+            alt={
+              isVi
+                ? 'Khu công nghiệp công nghệ cao tại Hải Phòng, Việt Nam'
+                : 'Modern industrial manufacturing park in Hai Phong, Vietnam'
+            }
+            className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center opacity-40 mix-blend-luminosity"
+          />
+        </picture>
         <div
           className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#064FBC]/92 via-[#064FBC]/80 to-[#1B1B1B]/75"
           aria-hidden="true"
@@ -465,15 +481,31 @@ export const CareersPortalPage: React.FC = () => {
           {/* Editorial Photo + 3-Column Architectural Feature Grid (Machin About Layout) */}
           <Reveal delayMs={80} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             <div className="lg:col-span-5 relative overflow-hidden border border-[#E4E4E4] bg-[#1B1B1B] group min-h-[280px]">
-              <img
-                src="/images/about-team-vn.jpg"
-                alt={
-                  isVi
-                    ? 'Đội ngũ kỹ thuật viên và công nhân vận hành dây chuyền SMT tại Việt Nam'
-                    : 'Vietnamese industrial technicians at a modern SMT manufacturing line'
-                }
-                className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.44,0,0.56,1)] group-hover:scale-[1.04]"
-              />
+              <picture className="block w-full h-full">
+                <source
+                  type="image/avif"
+                  srcSet="/images/opt/about-team-vn-640.avif 640w, /images/opt/about-team-vn-1024.avif 1024w"
+                  sizes="(min-width: 1024px) 42vw, 100vw"
+                />
+                <source
+                  type="image/webp"
+                  srcSet="/images/opt/about-team-vn-640.webp 640w, /images/opt/about-team-vn-1024.webp 1024w"
+                  sizes="(min-width: 1024px) 42vw, 100vw"
+                />
+                <img
+                  src="/images/opt/about-team-vn-1024.webp"
+                  width={1024}
+                  height={683}
+                  loading="lazy"
+                  decoding="async"
+                  alt={
+                    isVi
+                      ? 'Đội ngũ kỹ thuật viên và công nhân vận hành dây chuyền SMT tại Việt Nam'
+                      : 'Vietnamese industrial technicians at a modern SMT manufacturing line'
+                  }
+                  className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.44,0,0.56,1)] group-hover:scale-[1.04]"
+                />
+              </picture>
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#1B1B1B]/85 via-[#1B1B1B]/40 to-transparent p-6">
                 <p className="font-machin-mono text-[11px] uppercase tracking-[0.12em] text-[#F6F6F6]/80">
                   {isVi ? 'HẢI PHÒNG · QUẢNG YÊN' : 'HAI PHONG · QUANG YEN'}
@@ -1033,15 +1065,31 @@ export const CareersPortalPage: React.FC = () => {
               </p>
               {/* Machin Services-style Sticky Editorial Photo */}
               <div className="overflow-hidden border border-[#E4E4E4] bg-[#F6F6F6] group">
-                <img
-                  src="/images/process-onsite-vn.jpg"
-                  alt={
-                    isVi
-                      ? 'Điều phối Onsite NEVANTA đón tiếp người lao động ngày nhận việc D1 tại nhà máy'
-                      : 'NEVANTA onsite coordinator welcoming new factory workers on Day 1'
-                  }
-                  className="w-full h-[240px] sm:h-[270px] object-cover transition-transform duration-700 ease-[cubic-bezier(0.44,0,0.56,1)] group-hover:scale-[1.04]"
-                />
+                <picture>
+                  <source
+                    type="image/avif"
+                    srcSet="/images/opt/process-onsite-vn-640.avif 640w, /images/opt/process-onsite-vn-1024.avif 1024w"
+                    sizes="(min-width: 1024px) 38vw, 100vw"
+                  />
+                  <source
+                    type="image/webp"
+                    srcSet="/images/opt/process-onsite-vn-640.webp 640w, /images/opt/process-onsite-vn-1024.webp 1024w"
+                    sizes="(min-width: 1024px) 38vw, 100vw"
+                  />
+                  <img
+                    src="/images/opt/process-onsite-vn-1024.webp"
+                    width={1024}
+                    height={683}
+                    loading="lazy"
+                    decoding="async"
+                    alt={
+                      isVi
+                        ? 'Điều phối Onsite NEVANTA đón tiếp người lao động ngày nhận việc D1 tại nhà máy'
+                        : 'NEVANTA onsite coordinator welcoming new factory workers on Day 1'
+                    }
+                    className="w-full h-[240px] sm:h-[270px] object-cover transition-transform duration-700 ease-[cubic-bezier(0.44,0,0.56,1)] group-hover:scale-[1.04]"
+                  />
+                </picture>
               </div>
               <a
                 href="#positions"

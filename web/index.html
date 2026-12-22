@@ -12,12 +12,31 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
     />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
+    <style>
+      html,body{margin:0;background:#F4F7FB;color:#0F172A;font-family:'Be Vietnam Pro',system-ui,-apple-system,sans-serif}
+      .nvt-boot{min-height:100vh;display:flex;align-items:center;justify-content:center}
+      .nvt-boot-spin{width:28px;height:28px;border:3px solid #E2E8F0;border-top-color:#1D5CE5;border-radius:9999px;animation:nvt-spin .7s linear infinite}
+      @keyframes nvt-spin{to{transform:rotate(360deg)}}
+    </style>
   </head>
   <body class="bg-[#F4F7FB] text-[#0F172A] antialiased overflow-x-hidden">
-    <div id="root"></div>
+    <div id="root"><div class="nvt-boot" aria-label="Đang tải"><div class="nvt-boot-spin"></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

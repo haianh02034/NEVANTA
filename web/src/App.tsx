@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { NevantaStoreProvider } from './store/useNevantaStore';
 import { LoginGate } from './components/auth/LoginGate';
@@ -12,24 +12,64 @@ import {
 
 type PageModule = { default?: React.ComponentType };
 
-const pageModules = import.meta.glob<PageModule>('./pages/**/*.tsx', { eager: true });
+const pageLoaders = import.meta.glob<PageModule>('./pages/**/*.tsx');
+const lazyPageCache = new Map<string, React.LazyExoticComponent<React.ComponentType>>();
+
+const RouteLoadingFallback: React.FC = () => (
+  <div className="min-h-[240px] flex items-center justify-center p-8" role="status" aria-label="Đang tải trang">
+    <div className="w-6 h-6 rounded-full border-2 border-[#E2E8F0] border-t-[#1D5CE5] animate-spin" />
+  </div>
+);
+
+function getLazyPage(
+  relativePath: string,
+  fallback: { title: string; subtitle: string; owner: '@portal-ui' | '@ops-ui' }
+): React.LazyExoticComponent<React.ComponentType> {
+  let LazyComp = lazyPageCache.get(relativePath);
+  if (!LazyComp) {
+    const loader = pageLoaders[relativePath];
+    LazyComp = React.lazy(async () => {
+      if (!loader) {
+        return {
+          default: () => (
+            <PagePlaceholder
+              title={fallback.title}
+              subtitle={fallback.subtitle}
+              owner={fallback.owner}
+              expectedFile={`src/${relativePath.replace('./', '')}`}
+            />
+          ),
+        };
+      }
+      const mod = await loader();
+      return {
+        default:
+          mod.default ??
+          (() => (
+            <PagePlaceholder
+              title={fallback.title}
+              subtitle={fallback.subtitle}
+              owner={fallback.owner}
+              expectedFile={`src/${relativePath.replace('./', '')}`}
+            />
+          )),
+      };
+    });
+    lazyPageCache.set(relativePath, LazyComp);
+  }
+  return LazyComp;
+}
 
 function resolvePage(
   relativePath: string,
   fallback: { title: string; subtitle: string; owner: '@portal-ui' | '@ops-ui' },
   guardedPath?: string
 ): React.ReactElement {
-  const mod = pageModules[relativePath];
-  const Comp = mod?.default;
-  const content = Comp ? (
-    <Comp />
-  ) : (
-    <PagePlaceholder
-      title={fallback.title}
-      subtitle={fallback.subtitle}
-      owner={fallback.owner}
-      expectedFile={`src/${relativePath.replace('./', '')}`}
-    />
+  const LazyComp = getLazyPage(relativePath, fallback);
+  const content = (
+    <Suspense fallback={<RouteLoadingFallback />}>
+      <LazyComp />
+    </Suspense>
   );
 
   if (!guardedPath) {
