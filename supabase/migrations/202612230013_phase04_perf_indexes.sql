@@ -11,8 +11,8 @@
 CREATE INDEX IF NOT EXISTS idx_applications_hub_status_created
   ON public.applications (hub_id, status, created_at DESC);
 
-CREATE INDEX IF NOT EXISTS idx_application_submissions_pub_status_created
-  ON public.application_submissions (publication_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_application_submissions_pub_status_submitted
+  ON public.application_submissions (publication_id, status, submitted_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_persons_hub_phone_hash
   ON public.persons (hub_id, phone_hash);
@@ -24,10 +24,10 @@ CREATE INDEX IF NOT EXISTS idx_web_publications_status_valid_window
 
 -- Employment Dx checkpoints & Commercial reconciliation
 CREATE INDEX IF NOT EXISTS idx_checkpoints_status_due
-  ON public.checkpoints (status, due_date);
+  ON public.checkpoints (checkpoint_status, due_date);
 
 CREATE INDEX IF NOT EXISTS idx_charges_status_created
-  ON public.charges (status, created_at DESC);
+  ON public.charges (charge_status, created_at DESC);
 
 -- Audit log reverse-chronological pagination
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created_desc
