@@ -20,3 +20,11 @@
 | `has_function_privilege('anon', 'public.rpc_verify_person_and_application(...)', 'EXECUTE')` | `false` | **PASS** |
 | Số composite indexes hợp lệ từ `0013` | **`8 / 8`** | **PASS** |
 | `EXPLAIN` truy vấn công khai `web_publications` | Thực thi thành công (`cost=0.00..1.06`) | **PASS** |
+
+## 3. Kiểm thử hành vi thực tế PL/pgSQL (với user `ACT-12`/`ACT-04` thật & tự động `ROLLBACK`)
+- **Test 1 — `rpc_reveal_person_pii` với JWT `aal = 'aal1'` (chưa xác thực MFA):**
+  - Kết quả: `{"ok": false, "error_code": "DENY", "message": "Yêu cầu xác thực MFA (AAL2) thực tế trước khi giải mã PII Vault."}` (**PASS**)
+- **Test 2 — `rpc_reveal_person_pii` với JWT `aal = 'aal2'` trên ciphertext hỏng (Fail-Closed):**
+  - Kết quả: `{"ok": false, "error_code": "DECRYPTION_FAILED", "message": "Không thể giải mã dữ liệu PII Vault. Đã từ chối theo nguyên tắc Fail-Closed."}` — **không rò rỉ dữ liệu thô** (**PASS**)
+- **Test 3 — `_fn_pii_hmac`:** xác định (deterministic) và phân biệt hai SĐT khác nhau (**PASS**)
+- **Lưu ý Integration Suite (`web/tests/integration/`):** `setup.ts` yêu cầu biến `VITE_UAT_PASSWORD` và `SUPABASE_SERVICE_ROLE_KEY` trong `process.env` — ta **không** ghi lại `VITE_UAT_PASSWORD` vào `web/.env.local` để bảo toàn guard `PLAN-SEC-04`; khuyến nghị tách sang biến `TEST_UAT_PASSWORD` chỉ dùng trong CI/Staging test runner.
