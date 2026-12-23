@@ -40,7 +40,12 @@ export const SUPABASE_ANON_KEY = (
   localEnv.VITE_SUPABASE_ANON_KEY ||
   ''
 ).trim();
-export const UAT_PASSWORD = (process.env.VITE_UAT_PASSWORD || localEnv.VITE_UAT_PASSWORD || '').trim();
+export const UAT_PASSWORD = (
+  process.env.TEST_UAT_PASSWORD ||
+  process.env.VITE_UAT_PASSWORD ||
+  localEnv.VITE_UAT_PASSWORD ||
+  ''
+).trim();
 export const SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 
 if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
@@ -51,7 +56,7 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
 assertNotProductionSupabaseUrl(SUPABASE_URL);
 
 if (!UAT_PASSWORD) {
-  throw new Error('Missing VITE_UAT_PASSWORD in process.env or web/.env.local.');
+  throw new Error('Missing TEST_UAT_PASSWORD (preferred) or VITE_UAT_PASSWORD in process.env for test runner.');
 }
 if (!SERVICE_ROLE_KEY) {
   throw new Error(
