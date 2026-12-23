@@ -125,10 +125,10 @@ export function findRoleProfile(identifier: string): RoleProfile | undefined {
 }
 
 export async function switchUatRole(profileIdOrRoleId: string): Promise<AuthActionResult> {
-  if (!isUatSwitcherEnabled()) {
+  if (import.meta.env.PROD || !isUatSwitcherEnabled()) {
     return {
       ok: false,
-      message: 'Chức năng chuyển nhanh vai trò UAT đang tắt (VITE_ENABLE_UAT_SWITCHER != true).',
+      message: 'Chức năng chuyển nhanh vai trò thử nghiệm đang tắt.',
     };
   }
 
@@ -141,7 +141,7 @@ export async function switchUatRole(profileIdOrRoleId: string): Promise<AuthActi
   if (!uatPassword) {
     return {
       ok: false,
-      message: 'Thiếu VITE_UAT_PASSWORD trong .env.local để đăng nhập chuyển vai trò UAT.',
+      message: 'Thiếu cấu hình mật khẩu UAT cục bộ.',
     };
   }
 

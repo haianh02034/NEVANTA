@@ -3,6 +3,16 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
+  // PLAN-SEC-04: Fail-fast guard against shipping UAT switcher/credentials in production builds
+  if (mode === 'production') {
+    const uatEnabled = String(env.VITE_ENABLE_UAT_SWITCHER || '').toLowerCase() === 'true';
+    const hasUatPassword = Boolean(String(env.VITE_UAT_PASSWORD || '').trim());
+    if (uatEnabled || hasUatPassword) {
+      throw new Error(
+        '[PLAN-SEC-04] Production build aborted: VITE_ENABLE_UAT_SWITCHER and VITE_UAT_PASSWORD must be unset/false in production.'
+      );
+    }
+  }
   const supabaseOrigin = (() => {
     try {
       return env.VITE_SUPABASE_URL ? new URL(env.VITE_SUPABASE_URL).origin : '';

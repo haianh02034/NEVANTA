@@ -18,7 +18,8 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 });
 
 export const isUatSwitcherEnabled = (): boolean =>
+  !import.meta.env.PROD &&
   String(import.meta.env.VITE_ENABLE_UAT_SWITCHER || '').toLowerCase() === 'true';
 
 export const getUatPassword = (): string =>
-  (import.meta.env.VITE_UAT_PASSWORD as string | undefined) || '';
+  import.meta.env.PROD ? '' : (import.meta.env.VITE_UAT_PASSWORD as string | undefined) || '';

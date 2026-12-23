@@ -41,6 +41,18 @@ if (/import\.meta\.glob\([^)]*eager\s*:\s*true/.test(appTsx)) {
   failed = true;
 }
 
+// 1b. PLAN-SEC-04: Static guard ensuring no UAT credential variable leaked into dist/assets/*.js
+if (fs.existsSync(ASSETS_DIR)) {
+  for (const f of fs.readdirSync(ASSETS_DIR)) {
+    if (!f.endsWith('.js')) continue;
+    const content = fs.readFileSync(path.join(ASSETS_DIR, f), 'utf8');
+    if (content.includes('VITE_UAT_PASSWORD') || content.includes('VITE_ENABLE_UAT_SWITCHER')) {
+      console.error(`[FAIL][PLAN-SEC-04] UAT env reference leaked into production bundle: ${f}`);
+      failed = true;
+    }
+  }
+}
+
 // 2. Check index.html initial JS/CSS (entry + modulepreload)
 const indexHtml = fs.readFileSync(path.join(DIST_DIR, 'index.html'), 'utf8');
 const initialJsFiles = new Set();

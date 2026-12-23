@@ -1,0 +1,24 @@
+title = "NEVANTA L3 Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "google-ai-api-key"
+description = "Google / Gemini API Key"
+regex = '''AIza[0-9A-Za-z\-_]{35}'''
+tags = ["key", "gemini", "google"]
+
+[[rules]]
+id = "supabase-service-role-assignment"
+description = "Hardcoded Supabase Service Role Key Assignment"
+regex = '''(?i)service_role[_a-z]*\s*[:=]\s*["']eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+["']'''
+tags = ["key", "supabase", "critical"]
+
+[allowlist]
+description = "Allow placeholder examples and lockfiles"
+paths = [
+  '''web/\.env\.example$''',
+  '''web/package-lock\.json$''',
+  '''docs/evidence/npm-audit-.*\.json$''',
+]

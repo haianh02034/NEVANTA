@@ -315,9 +315,14 @@ export const NevantaStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   }, []);
 
+  // PLAN-SEC-06: Monotonic session epoch prevents stale in-flight responses from overwriting a newer/logged-out session
+  const sessionEpochRef = useRef(0);
+
   // Full authenticated fetch
   const refreshAll = useCallback(async () => {
+    const myEpoch = ++sessionEpochRef.current;
     const { data: sessionData } = await supabase.auth.getSession();
+    if (myEpoch !== sessionEpochRef.current) return;
     const activeSession = sessionData.session;
     setSession(activeSession);
 
@@ -332,6 +337,7 @@ export const NevantaStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setLoadError(null);
     try {
       const ctx = await fetchActorContext();
+      if (myEpoch !== sessionEpochRef.current) return;
       setActorContext(ctx);
 
       if (!ctx || ctx.roleId === 'REVOKED' || ctx.roleId === 'UNMAPPED') {
@@ -503,6 +509,8 @@ export const NevantaStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
         load('app_settings', { column: 'setting_key', ascending: true }),
       ]);
 
+      if (myEpoch !== sessionEpochRef.current) return;
+
       setHubs(hubsR.map(M.mapHub));
       setCustomers(customersR.map(M.mapCustomer));
       setCustomerContacts(contactsR.map(M.mapCustomerContact));
@@ -578,9 +586,12 @@ export const NevantaStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setNotifications(notifsR.map(M.mapNotification));
       setAppSettings(settingsR.map(M.mapAppSetting));
     } catch (err) {
+      if (myEpoch !== sessionEpochRef.current) return;
       setLoadError(formatSupabaseError(err, 'Không thể đồng bộ dữ liệu từ Supabase Cloud.'));
     } finally {
-      setDataLoading(false);
+      if (myEpoch === sessionEpochRef.current) {
+        setDataLoading(false);
+      }
     }
   }, [clearInternalState, refreshPublicPublications]);
 
@@ -685,6 +696,7 @@ export const NevantaStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
   );
 
   const handleSignOut = useCallback(async () => {
+    sessionEpochRef.current += 1;
     await authSignOut();
     setActorContext(null);
     clearInternalState();

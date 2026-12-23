@@ -145,6 +145,59 @@ export async function safeSelect(
   return (data ?? []) as Record<string, unknown>[];
 }
 
+export interface PaginatedResult<T = Record<string, unknown>> {
+  rows: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+}
+
+/**
+ * PLAN-PER-04 (RULE-PER-03, RULE-DB-08, RULE-DB-09):
+ * Server-side paginated select with explicit column list to prevent silent
+ * truncation at PostgREST `max_rows = 1000` and avoid unbounded `SELECT *`.
+ */
+export async function selectPage<T = Record<string, unknown>>(
+  table: string,
+  options: {
+    columns: string;
+    page?: number;
+    pageSize?: number;
+    orderBy?: { column: string; ascending?: boolean };
+  }
+): Promise<PaginatedResult<T>> {
+  const page = Math.max(1, Math.floor(options.page ?? 1));
+  const pageSize = Math.min(200, Math.max(1, Math.floor(options.pageSize ?? 50)));
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+
+  let query = supabase
+    .from(table)
+    .select(options.columns, { count: 'exact' })
+    .range(from, to);
+
+  if (options.orderBy) {
+    query = query.order(options.orderBy.column, { ascending: options.orderBy.ascending ?? false });
+  }
+
+  const { data, error, count } = await query;
+  if (error) {
+    console.error(`[NEVANTA][selectPage] Truy vấn trang bảng "${table}" thất bại:`, error);
+    throw new Error(`Không thể tải trang bảng ${table}: ${error.message}${error.code ? ` (${error.code})` : ''}`);
+  }
+
+  const rows = (data ?? []) as T[];
+  const total = typeof count === 'number' ? count : rows.length;
+  return {
+    rows,
+    total,
+    page,
+    pageSize,
+    hasMore: from + rows.length < total,
+  };
+}
+
 export async function selectForRole(
   roleId: ActorRoleId | string,
   table: string,

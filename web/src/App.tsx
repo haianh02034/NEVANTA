@@ -3,12 +3,17 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { NevantaStoreProvider } from './store/useNevantaStore';
 import { LoginGate } from './components/auth/LoginGate';
 import { RoleRouteGuard } from './components/auth/RoleRouteGuard';
-import {
-  AppShell,
-  PublicLayout,
-  OpsOverviewPage,
-  PagePlaceholder,
-} from './components/layout';
+import { PagePlaceholder } from './components/layout/PagePlaceholder';
+
+const AppShell = React.lazy(() =>
+  import('./components/layout/AppShell').then((m) => ({ default: m.AppShell }))
+);
+const PublicLayout = React.lazy(() =>
+  import('./components/layout/PublicLayout').then((m) => ({ default: m.PublicLayout }))
+);
+const OpsOverviewPage = React.lazy(() =>
+  import('./components/layout/OpsOverviewPage').then((m) => ({ default: m.OpsOverviewPage }))
+);
 
 type PageModule = { default?: React.ComponentType };
 
@@ -84,13 +89,15 @@ const AppRoutes: React.FC = () => (
     <Route
       path="/careers"
       element={
-        <PublicLayout>
-          {resolvePage('./pages/public/CareersPortalPage.tsx', {
-            title: 'Cổng Tuyển dụng Công khai VI–EN (UC-05)',
-            subtitle: 'Danh sách tin tuyển dụng đã xuất bản và biểu mẫu nộp hồ sơ trực tuyến chuẩn I18.',
-            owner: '@portal-ui',
-          })}
-        </PublicLayout>
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <PublicLayout>
+            {resolvePage('./pages/public/CareersPortalPage.tsx', {
+              title: 'Cổng Tuyển dụng Công khai VI–EN (UC-05)',
+              subtitle: 'Danh sách tin tuyển dụng đã xuất bản và biểu mẫu nộp hồ sơ trực tuyến chuẩn I18.',
+              owner: '@portal-ui',
+            })}
+          </PublicLayout>
+        </Suspense>
       }
     />
 
@@ -99,10 +106,18 @@ const AppRoutes: React.FC = () => (
       path="/*"
       element={
         <LoginGate>
-          <AppShell>
-            <Routes>
-              <Route path="/" element={<Navigate to="/ops" replace />} />
-              <Route path="/ops" element={<OpsOverviewPage />} />
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <AppShell>
+              <Routes>
+                <Route path="/" element={<Navigate to="/ops" replace />} />
+                <Route
+                  path="/ops"
+                  element={
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                      <OpsOverviewPage />
+                    </Suspense>
+                  }
+                />
               <Route
                 path="/notifications"
                 element={resolvePage('./pages/NotificationsPage.tsx', {
@@ -399,8 +414,9 @@ const AppRoutes: React.FC = () => (
               />
 
               <Route path="*" element={<Navigate to="/ops" replace />} />
-            </Routes>
-          </AppShell>
+              </Routes>
+            </AppShell>
+          </Suspense>
         </LoginGate>
       }
     />
