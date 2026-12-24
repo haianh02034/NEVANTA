@@ -4,6 +4,18 @@ Tệp này được Cline CLI và các AI Coding Agent tự động nạp khi l�
 
 ---
 
+## Quy tắc thực hiện P0/P1 theo từng bước
+
+- Codex làm trực tiếp, không dùng Cline hoặc giao việc cho agent khác.
+- Đọc `docs/agent-log.md`, `git status` và `git log` trước khi làm. Khi báo cáo lệch với repo, lấy repo làm căn cứ và nêu rõ chênh lệch.
+- Không chạy lệnh, test hoặc migration lên Production. Nếu cấu hình có tham chiếu Production, dừng lệnh liên quan; chỉ tiếp tục khi đã xác minh đích thực thi riêng là local loopback.
+- Làm trên nhánh riêng; không sửa trực tiếp `dev`, không tự merge hoặc push.
+- Không làm yếu test hoặc RLS. Không in secret.
+- Chỉ ghi **ĐẠT** khi có lệnh đã chạy và output xác nhận. Ghi **KHÔNG ĐẠT** cho lần chạy thất bại và **CHƯA CHẠY** khi chưa thực thi.
+- Dừng và báo cáo sau mỗi bước. Thứ tự: 0015, 0016 (chờ chốt kỳ phí), T2, T1, T5 (duyệt thiết kế trước khi code). T4, T6 và T7 chờ Staging.
+
+---
+
 ## 1. Tài liệu Bắt buộc Đọc & Thứ tự Ưu tiên
 
 Trước khi lập kế hoạch hoặc chỉnh sửa mã nguồn, Agent phải tham chiếu và tuân thủ 3 tài liệu gốc trong `docs/plan/` theo thứ tự ưu tiên sau:
