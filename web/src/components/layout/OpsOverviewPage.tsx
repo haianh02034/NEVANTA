@@ -103,7 +103,7 @@ export const OpsOverviewPage: React.FC = () => {
           type: 'Xác nhận đi làm D1',
           title: `${getPersonName(p.personId)} nhận việc tại ${getCustomerShortName(p.customerId)}`,
           status: p.proposalStatus,
-          to: '/ats/d1',
+          to: `/ats/d1?proposalId=${encodeURIComponent(p.proposalId)}`,
           cta: 'Kiểm tra',
         }))
       : []),
@@ -113,7 +113,7 @@ export const OpsOverviewPage: React.FC = () => {
           type: 'Duyệt tin tuyển dụng',
           title: j.titleVi,
           status: j.lifecycleStatus,
-          to: '/crm/jds',
+          to: `/crm/jds?jdVersionId=${encodeURIComponent(j.jdVersionId)}`,
           cta: 'Xem & duyệt',
         }))
       : []),
@@ -123,7 +123,7 @@ export const OpsOverviewPage: React.FC = () => {
           type: 'Tranh chấp nguồn VMS',
           title: `Kiểm tra nguồn giới thiệu của ${getPersonName(d.personId)}`,
           status: d.disputeStatus,
-          to: '/vms/disputes',
+          to: `/vms/disputes?disputeId=${encodeURIComponent(d.disputeId)}`,
           cta: 'Xem xét',
         }))
       : []),
@@ -133,7 +133,7 @@ export const OpsOverviewPage: React.FC = () => {
           type: c.chargeStatus === 'ON_HOLD' ? 'Khoản phí tạm giữ' : 'Khoản phí chờ xử lý',
           title: `${c.counterpartyName} · ${c.amount.toLocaleString('vi-VN')} đ (${c.milestone})`,
           status: c.chargeStatus,
-          to: '/commercial/charges',
+          to: `/commercial/charges?chargeId=${encodeURIComponent(c.chargeId)}`,
           cta: 'Đối soát phí',
         }))
       : []),
@@ -150,6 +150,9 @@ export const OpsOverviewPage: React.FC = () => {
           ? cleanExceptionMessage(e.message.replace(/\bUV-0?\d+\b/gi, matchedPerson.fullName))
           : cleanExceptionMessage(e.message);
 
+        const routeBase = e.source === 'K03_RECONCILIATION' ? '/employment/k03' : '/admin/integrations';
+        const queryParam = e.source === 'K03_RECONCILIATION' ? `checkpointId=${encodeURIComponent(e.objectId)}` : `exceptionId=${encodeURIComponent(e.exceptionId)}`;
+
         return {
           id: e.exceptionId,
           type:
@@ -158,7 +161,7 @@ export const OpsOverviewPage: React.FC = () => {
               : 'Hàng chờ ngoại lệ',
           title: readableMsg,
           status: 'PENDING_VERIFICATION',
-          to: e.source === 'K03_RECONCILIATION' ? '/employment/k03' : '/admin/integrations',
+          to: `${routeBase}?${queryParam}`,
           cta: 'Xử lý',
         };
       }),

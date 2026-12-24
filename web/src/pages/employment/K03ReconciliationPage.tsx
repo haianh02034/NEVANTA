@@ -79,9 +79,9 @@ const K03ReconciliationPage: React.FC = () => {
 
   // Observation form state
   const [observerType, setObserverType] = useState<'CUSTOMER' | 'WORKER'>('CUSTOMER');
-  const [workingAtCustomer, setWorkingAtCustomer] = useState('true');
-  const [workingAnywhere, setWorkingAnywhere] = useState('true');
-  const [hasVerifiedEvidence, setHasVerifiedEvidence] = useState('true');
+  const [workingAtCustomer, setWorkingAtCustomer] = useState('');
+  const [workingAnywhere, setWorkingAnywhere] = useState('');
+  const [hasVerifiedEvidence, setHasVerifiedEvidence] = useState('');
   const [effectiveDate, setEffectiveDate] = useState('');
   const [onBehalfOf, setOnBehalfOf] = useState('');
   const [intakeChannel, setIntakeChannel] =
@@ -162,6 +162,18 @@ const K03ReconciliationPage: React.FC = () => {
 
   const handleRecordObservation = async () => {
     if (!selected) return;
+    if (workingAtCustomer !== 'true' && workingAtCustomer !== 'false') {
+      setToast({ ok: false, text: 'Vui lòng chọn trạng thái làm việc tại khách hàng.' });
+      return;
+    }
+    if (workingAnywhere !== 'true' && workingAnywhere !== 'false') {
+      setToast({ ok: false, text: 'Vui lòng chọn trạng thái làm việc thực tế ở bất kỳ đâu.' });
+      return;
+    }
+    if (hasVerifiedEvidence !== 'true' && hasVerifiedEvidence !== 'false') {
+      setToast({ ok: false, text: 'Vui lòng chọn trạng thái xác minh bằng chứng.' });
+      return;
+    }
     const defaultContact = customerContacts.find(
       (cc) => cc.customerId === selected.customerId && cc.canConfirmDx
     );

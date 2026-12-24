@@ -111,10 +111,7 @@ export const D1VerificationPage: React.FC = () => {
     validContacts[0]?.contactId ??
     '';
 
-  const effectiveEvidenceId =
-    evidenceFile ||
-    evidences.find((e) => e.category === 'D1_TIMESHEET' || e.category === 'D1_PROOF')?.evidenceId ||
-    'EVD-D1-CHAMCONG-20270402.pdf';
+  const effectiveEvidenceId = evidenceFile;
 
   const visibleProposals = useMemo(
     () => d1Proposals.filter((p) => isHubVisible(p.hubId)),
@@ -145,6 +142,13 @@ export const D1VerificationPage: React.FC = () => {
       setToast({
         ok: false,
         text: 'Chưa có đầu mối khách hàng hợp lệ có quyền xác nhận D1 (can_confirm_d1).',
+      });
+      return;
+    }
+    if (!effectiveEvidenceId) {
+      setToast({
+        ok: false,
+        text: 'Vui lòng chọn bằng chứng D1 hợp lệ trước khi gửi đề xuất.',
       });
       return;
     }

@@ -221,19 +221,22 @@ const IntegrationsPage: React.FC = () => {
   };
 
   const handleRetryFailedBatch = async (batch: IntegrationBatch) => {
-    const fixedRows = integrationBatchLines
-      .filter((l) => l.batchId === batch.batchId)
+    const targetLines = integrationBatchLines.filter((l) => l.batchId === batch.batchId);
+    const invalidLine = targetLines.find(
+      (l) => !String(l.payload.full_name ?? '').trim() || String(l.payload.phone ?? '').trim().length < 8
+    );
+    if (invalidLine) {
+      setToast({
+        ok: false,
+        text: `Dòng ${invalidLine.sourceRowKey} thiếu họ tên (full_name) hoặc số điện thoại (phone < 8 ký tự). Vui lòng sửa dữ liệu trước khi nhập lại.`,
+      });
+      return;
+    }
+
+    const fixedRows = targetLines
       .map((l) => ({
         ...l.payload,
         source_row_key: l.sourceRowKey,
-        full_name:
-          String(l.payload.full_name ?? '').trim() || `Ứng viên cập nhật ${l.sourceRowKey}`,
-        phone:
-          String(l.payload.phone ?? '').trim().length >= 8
-            ? l.payload.phone
-            : '0909888777',
-        force_conflict: false,
-        status: 'OK',
       }));
     setSubmitting(true);
     try {
@@ -799,6 +802,44 @@ const IntegrationsPage: React.FC = () => {
                   subtitle="Các dòng lỗi sẽ tự tách riêng để sửa và chạy lại"
                   right={<Upload className="w-4 h-4 text-[#1D5CE5]" />}
                 />
+                  <div className="mb-3">
+                    <label className="block text-xs font-medium text-[#475569] mb-1">
+                      Chọn file CSV để tự điền dữ liệu
+                    </label>
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = (event) => {
+                          const text = event.target?.result as string;
+                          if (!text) return;
+                          const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+                          if (lines.length === 0) {
+                            setToast({ ok: false, text: 'File CSV rỗng.' });
+                            return;
+                          }
+                          const headers = lines[0].split(',').map((h) => h.trim().replace(/^["']|["']$/g, ''));
+                          const parsedRows = lines.slice(1).map((line, idx) => {
+                            const values = line.split(',').map((v) => v.trim().replace(/^["']|["']$/g, ''));
+                            const rowObj: Record<string, string> = {
+                              source_row_key: `R-${String(idx + 1).padStart(2, '0')}`,
+                            };
+                            headers.forEach((header, hIdx) => {
+                              rowObj[header || `col_${hIdx}`] = values[hIdx] ?? '';
+                            });
+                            return rowObj;
+                          });
+                          setBatchRowsJson(JSON.stringify(parsedRows, null, 2));
+                          setToast({ ok: true, text: `Đã nạp thành công ${parsedRows.length} dòng từ file CSV.` });
+                        };
+                        reader.readAsText(file, 'UTF-8');
+                      }}
+                      className="block w-full text-xs text-[#475569] file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-[#1D5CE5] file:text-white hover:file:bg-[#1647B2] cursor-pointer"
+                    />
+                  </div>
                 <CardBody className="space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <TextInput

@@ -206,7 +206,36 @@ export async function selectForRole(
   if (!canRoleReadTable(table, roleId)) {
     return [];
   }
-  return safeSelect(table, orderBy);
+  const pageSize = 1000;
+  const maxPages = 10;
+  let allRows: Record<string, unknown>[] = [];
+  let page = 1;
+  let hasMore = true;
+
+  while (hasMore && page <= maxPages) {
+    const from = (page - 1) * pageSize;
+    const to = from + pageSize - 1;
+    let query = supabase.from(table).select('*').range(from, to);
+    if (orderBy) {
+      query = query.order(orderBy.column, { ascending: orderBy.ascending ?? false });
+    }
+    const { data, error } = await query;
+    if (error) {
+      console.error(`[NEVANTA][selectForRole] Truy vấn bảng "${table}" thất bại ở trang ${page}:`, error);
+      throw new Error(`Không thể tải bảng ${table}: ${error.message}${error.code ? ` (${error.code})` : ''}`);
+    }
+    const rows = (data ?? []) as Record<string, unknown>[];
+    allRows = allRows.concat(rows);
+    if (rows.length < pageSize) {
+      hasMore = false;
+    } else {
+      page++;
+      if (page > maxPages) {
+        console.warn(`[NEVANTA][selectForRole] Bảng "${table}" vượt quá giới hạn an toàn ${maxPages * pageSize} dòng. Truncated.`);
+      }
+    }
+  }
+  return allRows;
 }
 
 export interface NevantaStoreValue {

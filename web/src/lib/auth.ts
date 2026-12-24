@@ -153,17 +153,6 @@ export function roleProfileFromContext(ctx: ActorContext): RoleProfile {
     ROLE_PROFILES.find((r) => r.userId === ctx.userId) ??
     ROLE_PROFILES.find((r) => r.roleId === ctx.roleId);
 
-  if (matched) {
-    return {
-      ...matched,
-      userName: ctx.fullName || matched.userName,
-      email: ctx.email || matched.email,
-      hubScope: ctx.hubScope.length > 0 ? ctx.hubScope : matched.hubScope,
-      readOnly: ctx.readOnly,
-      mfaEnabled: ctx.mfaEnabled,
-    };
-  }
-
   const fallbackRole: ActorRoleId =
     ctx.roleId !== 'ANON' && ctx.roleId !== 'REVOKED' && ctx.roleId !== 'UNMAPPED'
       ? ctx.roleId
@@ -173,14 +162,14 @@ export function roleProfileFromContext(ctx: ActorContext): RoleProfile {
     profileId: ctx.userId,
     roleId: fallbackRole,
     userId: ctx.userId,
-    email: ctx.email,
-    userName: ctx.fullName,
-    roleNameVi: fallbackRole,
-    roleNameEn: fallbackRole,
-    department: 'NEVANTA',
+    email: ctx.email || matched?.email || '',
+    userName: ctx.fullName || matched?.userName || ctx.userId,
+    roleNameVi: matched?.roleNameVi ?? fallbackRole,
+    roleNameEn: matched?.roleNameEn ?? fallbackRole,
+    department: matched?.department ?? 'NEVANTA',
     hubScope: ctx.hubScope,
     readOnly: ctx.readOnly,
     mfaEnabled: ctx.mfaEnabled,
-    description: 'Tài khoản hệ thống NEVANTA',
+    description: matched?.description ?? 'Tài khoản hệ thống NEVANTA',
   };
 }

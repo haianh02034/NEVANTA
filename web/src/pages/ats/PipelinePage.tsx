@@ -102,16 +102,14 @@ export const PipelinePage: React.FC = () => {
   const [transitionTarget, setTransitionTarget] = useState<ApplicationStatus | null>(null);
   const [transitionNote, setTransitionNote] = useState('');
   const [interviewLocation, setInterviewLocation] = useState('Nhà máy / Hub');
-  const [interviewAt, setInterviewAt] = useState('2027-04-05T09:00');
+  const [interviewAt, setInterviewAt] = useState('');
   const [rescheduledFromId, setRescheduledFromId] = useState('');
-  const [offerSalary, setOfferSalary] = useState('11500000');
+  const [offerSalary, setOfferSalary] = useState('');
 
   // JD Migration Modal (UC-08)
   const [migrateOpen, setMigrateOpen] = useState(false);
   const [targetJdId, setTargetJdId] = useState('');
-  const [migrateReason, setMigrateReason] = useState(
-    'Chuyển ứng viên sang JD v2 có phụ cấp ca đêm mới theo nguyện vọng.'
-  );
+  const [migrateReason, setMigrateReason] = useState('');
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const personMap = useMemo(() => Object.fromEntries(persons.map((p) => [p.personId, p])), [persons]);
@@ -203,15 +201,25 @@ export const PipelinePage: React.FC = () => {
     e.preventDefault();
     if (!transitionTarget) return;
     if (transitionTarget === 'INTERVIEWING') {
+      const parsedInterviewAt = new Date(interviewAt);
+      if (!interviewAt.trim() || !Number.isFinite(parsedInterviewAt.getTime())) {
+        setToast({ ok: false, text: 'Vui lòng nhập ngày giờ phỏng vấn hợp lệ.' });
+        return;
+      }
       await executeTransition('INTERVIEWING', transitionNote, {
         location: interviewLocation,
-        scheduled_at: new Date(interviewAt).toISOString(),
+        scheduled_at: parsedInterviewAt.toISOString(),
         interview_date: interviewAt.slice(0, 10),
         ...(rescheduledFromId.trim() ? { rescheduled_from_id: rescheduledFromId.trim() } : {}),
       });
     } else if (transitionTarget === 'OFFERED') {
+      const parsedSalary = Number(offerSalary);
+      if (!offerSalary.trim() || !Number.isFinite(parsedSalary) || parsedSalary <= 0) {
+        setToast({ ok: false, text: 'Vui lòng nhập mức lương đề nghị hợp lệ (> 0).' });
+        return;
+      }
       await executeTransition('OFFERED', transitionNote, {
-        offer_salary: Number(offerSalary) || 10000000,
+        offer_salary: parsedSalary,
       });
     }
   };
@@ -219,6 +227,14 @@ export const PipelinePage: React.FC = () => {
   const handleMigrateJd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedApp || !targetJdId) return;
+    if (targetJdId === selectedApp.jdVersionId) {
+      setToast({ ok: false, text: 'Phiên bản JD mới trùng với phiên bản JD hiện tại của hồ sơ. Vui lòng chọn phiên bản khác.' });
+      return;
+    }
+    if (!migrateReason.trim()) {
+      setToast({ ok: false, text: 'Vui lòng nhập lý do chuyển phiên bản JD.' });
+      return;
+    }
     setBusy(true);
     try {
       const res = await migrateApplicationJd(selectedApp.applicationId, targetJdId, migrateReason);
