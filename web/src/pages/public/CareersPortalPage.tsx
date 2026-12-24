@@ -103,7 +103,6 @@ export const CareersPortalPage: React.FC = () => {
   // Application form state (UC-05)
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
-  const [cccdLast4, setCccdLast4] = useState('');
   const [area, setArea] = useState('Hải Phòng');
   const applySectionRef = useRef<HTMLElement | null>(null);
 
@@ -187,7 +186,6 @@ export const CareersPortalPage: React.FC = () => {
   const resetForm = () => {
     setFullName('');
     setPhone('');
-    setCccdLast4('');
     setConsentGranted(false);
     setCustomIdemKey('');
     setReceipt(null);
@@ -953,13 +951,6 @@ export const CareersPortalPage: React.FC = () => {
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="0912345678"
-                        className="rounded-none"
-                      />
-                      <TextInput
-                        label={isVi ? '4 số cuối CCCD (tùy chọn)' : 'National ID last 4'}
-                        value={cccdLast4}
-                        onChange={(e) => setCccdLast4(e.target.value)}
-                        placeholder="4821"
                         className="rounded-none"
                       />
                       <SelectInput

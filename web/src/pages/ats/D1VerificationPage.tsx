@@ -58,9 +58,10 @@ export const D1VerificationPage: React.FC = () => {
 
   const [mode, setMode] = useState<'single' | 'batch'>('single');
   const [selectedAppId, setSelectedAppId] = useState<string>('');
-  const [proposedD1Date, setProposedD1Date] = useState('2027-04-02');
+  const [selectedBatchAppIds, setSelectedBatchAppIds] = useState<string[]>([]);
+  const [proposedD1Date, setProposedD1Date] = useState(() => new Date().toISOString().slice(0, 10));
   const [shift, setShift] = useState('Ca ngày');
-  const [batchCode, setBatchCode] = useState('BATCH-DHP-20270402');
+  const [batchCode, setBatchCode] = useState('');
   const [onBehalfOf, setOnBehalfOf] = useState('');
   const [intakeChannel, setIntakeChannel] =
     useState<OnBehalfOfMeta['intakeChannel']>('paper_timesheet');
@@ -94,22 +95,20 @@ export const D1VerificationPage: React.FC = () => {
   );
 
   const effectiveApp =
-    eligibleApps.find((a) => a.applicationId === selectedAppId) ?? eligibleApps[0] ?? null;
+    eligibleApps.find((a) => a.applicationId === selectedAppId) ?? null;
   const effectiveAppId = effectiveApp?.applicationId ?? '';
 
-  // Active customer contacts with canConfirmD1 = true (prioritize selected application's customer)
+  // Active customer contacts with canConfirmD1 = true (strictly scoped to selected application's customer)
   const validContacts = useMemo(() => {
-    const activeD1 = customerContacts.filter((cc) => cc.canConfirmD1 && cc.active);
-    if (!effectiveApp) return activeD1;
-    const matched = activeD1.filter((cc) => cc.customerId === effectiveApp.customerId);
-    return matched.length > 0 ? matched : activeD1;
+    if (!effectiveApp) return [];
+    return customerContacts.filter(
+      (cc) => cc.canConfirmD1 && cc.active && cc.customerId === effectiveApp.customerId
+    );
   }, [customerContacts, effectiveApp]);
 
   const effectiveOnBehalfOf =
     validContacts.find((cc) => cc.contactId === onBehalfOf || cc.fullName === onBehalfOf)
-      ?.contactId ??
-    validContacts[0]?.contactId ??
-    '';
+      ?.contactId ?? '';
 
   const effectiveEvidenceId = evidenceFile;
 
@@ -154,10 +153,55 @@ export const D1VerificationPage: React.FC = () => {
     }
     setBusy(true);
     try {
+      if (mode === 'batch') {
+        const targetIds =
+          selectedBatchAppIds.length > 0 ? selectedBatchAppIds : [effectiveAppId];
+        let okCount = 0;
+        const failedIds: string[] = [];
+        let lastProposalId = '';
+        for (const appId of targetIds) {
+          const idem =
+            createIdemKey.trim()
+              ? `${createIdemKey.trim()}-${appId}`
+              : typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                ? `d1-batch-${crypto.randomUUID()}`
+                : undefined;
+          const res = await createD1Proposal({
+            applicationId: appId,
+            proposedD1Date,
+            batchCode: batchCode.trim() || undefined,
+            shift,
+            idempotencyKey: idem,
+            onBehalfOfMeta: {
+              recordedBy: currentRole.userId,
+              onBehalfOf: effectiveOnBehalfOf,
+              intakeChannel,
+              evidenceId: effectiveEvidenceId,
+            },
+          });
+          if (res.ok) {
+            okCount += 1;
+            if (res.data?.proposalId) lastProposalId = res.data.proposalId;
+          } else {
+            failedIds.push(appId);
+          }
+        }
+        setToast({
+          ok: failedIds.length === 0,
+          text:
+            failedIds.length === 0
+              ? `Đã gửi thành công ${okCount}/${targetIds.length} đề nghị D1 trong lô ${batchCode.trim() || 'không mã'}.`
+              : `Gửi theo lô hoàn tất: ${okCount} thành công, ${failedIds.length} thất bại (${failedIds.join(', ')}).`,
+        });
+        if (lastProposalId) setSelectedProposalId(lastProposalId);
+        if (failedIds.length === 0) setSelectedBatchAppIds([]);
+        return;
+      }
+
       const res = await createD1Proposal({
         applicationId: effectiveAppId,
         proposedD1Date,
-        batchCode: mode === 'batch' ? batchCode : undefined,
+        batchCode: undefined,
         shift,
         idempotencyKey: createIdemKey.trim() || undefined,
         onBehalfOfMeta: {
@@ -290,13 +334,74 @@ export const D1VerificationPage: React.FC = () => {
               </div>
 
               {mode === 'batch' && (
-                <TextInput
-                  label="Mã lô nhập liệu"
-                  required
-                  value={batchCode}
-                  onChange={(e) => setBatchCode(e.target.value)}
-                  className="font-mono text-xs"
-                />
+                <div className="space-y-3">
+                  <TextInput
+                    label="Mã lô nhập liệu"
+                    required
+                    value={batchCode}
+                    onChange={(e) => setBatchCode(e.target.value)}
+                    placeholder="VD: BATCH-DHP-20261224"
+                    className="font-mono text-xs"
+                  />
+                  {eligibleApps.length > 0 && (
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-700">
+                          Chọn ứng viên cùng lô ({selectedBatchAppIds.length}/{eligibleApps.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedBatchAppIds(
+                              selectedBatchAppIds.length === eligibleApps.length
+                                ? []
+                                : eligibleApps.map((a) => a.applicationId)
+                            )
+                          }
+                          className="text-xs font-medium text-[#1D5CE5] hover:underline"
+                        >
+                          {selectedBatchAppIds.length === eligibleApps.length
+                            ? 'Bỏ chọn tất cả'
+                            : 'Chọn tất cả'}
+                        </button>
+                      </div>
+                      <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                        {eligibleApps.map((a) => {
+                          const p = personMap[a.personId];
+                          const checked = selectedBatchAppIds.includes(a.applicationId);
+                          return (
+                            <label
+                              key={a.applicationId}
+                              className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setSelectedBatchAppIds((prev) => [...prev, a.applicationId]);
+                                    if (!selectedAppId) setSelectedAppId(a.applicationId);
+                                  } else {
+                                    setSelectedBatchAppIds((prev) =>
+                                      prev.filter((id) => id !== a.applicationId)
+                                    );
+                                  }
+                                }}
+                                className="rounded border-slate-300"
+                              />
+                              <span>
+                                {p?.fullName ?? a.personId}{' '}
+                                <span className="text-slate-400 font-mono">
+                                  ({a.applicationId})
+                                </span>
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
 
               {/* Mandatory 4-Field Confirmation Block (A01-5) */}

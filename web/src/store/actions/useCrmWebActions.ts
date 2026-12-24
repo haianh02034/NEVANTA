@@ -177,7 +177,9 @@ const submitPublicApplication: NevantaStoreValue['submitPublicApplication'] = us
 
     const idemKey =
       payload.idempotencyKey?.trim() ||
-      `idem-${payload.publicationId}-${payload.phone.replace(/\D/g, '').slice(-6)}`;
+      (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `idem-${crypto.randomUUID()}`
+        : `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
 
     return callRpc(
       'rpc_submit_public_application',

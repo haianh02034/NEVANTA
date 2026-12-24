@@ -4,6 +4,7 @@ import { NevantaStoreProvider } from './store/useNevantaStore';
 import { LoginGate } from './components/auth/LoginGate';
 import { RoleRouteGuard } from './components/auth/RoleRouteGuard';
 import { PagePlaceholder } from './components/layout/PagePlaceholder';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
 
 const AppShell = React.lazy(() =>
   import('./components/layout/AppShell').then((m) => ({ default: m.AppShell }))
@@ -424,9 +425,11 @@ const AppRoutes: React.FC = () => (
 );
 
 export const App: React.FC = () => (
-  <NevantaStoreProvider>
-    <AppRoutes />
-  </NevantaStoreProvider>
+  <ErrorBoundary>
+    <NevantaStoreProvider>
+      <AppRoutes />
+    </NevantaStoreProvider>
+  </ErrorBoundary>
 );
 
 export default App;

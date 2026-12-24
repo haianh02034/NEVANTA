@@ -84,8 +84,8 @@ const PeriodLockPage: React.FC = () => {
 
   // Draft Snapshot Modal
   const [draftOpen, setDraftOpen] = useState(false);
-  const [periodCode, setPeriodCode] = useState('Q2/2027');
-  const [asOfDate, setAsOfDate] = useState('2027-06-30');
+  const [periodCode, setPeriodCode] = useState('');
+  const [asOfDate, setAsOfDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [draftCustomerId, setDraftCustomerId] = useState('');
 
   // Adjustment Snapshot Modal (for LOCKED records)

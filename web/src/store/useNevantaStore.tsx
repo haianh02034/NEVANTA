@@ -587,7 +587,9 @@ export const NevantaStoreProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setAppSettings(settingsR.map(M.mapAppSetting));
     } catch (err) {
       if (myEpoch !== sessionEpochRef.current) return;
-      setLoadError(formatSupabaseError(err, 'Không thể đồng bộ dữ liệu từ Supabase Cloud.'));
+      const formattedErr = formatSupabaseError(err, 'Không thể đồng bộ dữ liệu từ Supabase Cloud.');
+      console.error('[NEVANTA][refreshAll] Sync failure detected:', err);
+      setLoadError(formattedErr);
     } finally {
       if (myEpoch === sessionEpochRef.current) {
         setDataLoading(false);

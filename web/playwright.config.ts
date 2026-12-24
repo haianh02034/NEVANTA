@@ -21,6 +21,26 @@ if (targetSupabaseUrl.toLowerCase().includes(BLOCKED_PROD_PROJECT_REF)) {
   );
 }
 
+// Environment Allowlist E2E Safety Check
+const isRemoteAllowed = process.env.E2E_ALLOW_REMOTE === 'true';
+if (targetSupabaseUrl) {
+  try {
+    const parsed = new URL(targetSupabaseUrl);
+    const host = parsed.hostname.toLowerCase();
+    const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+    const isStaging = host.includes('staging') || host.includes('test') || host.includes('dev');
+    if (!isLocal && !isStaging && !isRemoteAllowed) {
+      throw new Error(
+        `[SAFETY GUARD] E2E Environment Blocked: URL "${targetSupabaseUrl}" không thuộc allowlist (localhost, 127.0.0.1, staging) và E2E_ALLOW_REMOTE chưa được bật.`
+      );
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('[SAFETY GUARD]')) {
+      throw err;
+    }
+  }
+}
+
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: false,
@@ -42,6 +62,10 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
+    {
+      name: 'mobile-chrome',
+      use: { ...devices['Pixel 5'] },
+    },
   ],
   webServer: {
     command: 'npm run preview -- --port 4173 --host 127.0.0.1',
@@ -50,3 +74,4 @@ export default defineConfig({
     timeout: 60_000,
   },
 });
+

@@ -46,6 +46,7 @@ import { StatusPill } from '../ui/StatusPill';
 import { NavigationGuideModal } from './NavigationGuideModal';
 import { SpotlightTour, type SpotlightStep } from './SpotlightTour';
 import { NotificationBell } from '../notifications/NotificationBell';
+import { GlobalSearchBar } from '../ui/GlobalSearchBar';
 import { RealtimeNotificationToast } from '../notifications/RealtimeNotificationToast';
 
 type BadgeKey = 'pendingD1' | 'pendingJds' | 'pendingK03' | 'pendingDisputes';
@@ -803,6 +804,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <span className="hidden md:inline text-[#64748B] truncate">{crumb[0]}</span>
               <span className="hidden md:inline text-[#CBD5E1]">/</span>
               <span className="font-semibold text-[#0F172A] truncate">{crumb[1]}</span>
+            </div>
+            <div className="hidden md:block">
+              <GlobalSearchBar />
             </div>
           </div>
 
