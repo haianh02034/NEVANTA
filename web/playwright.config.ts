@@ -1,45 +1,33 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { loadEnv } from 'vite';
 
 const BLOCKED_PROD_PROJECT_REF = 'cqhdivxbfupocoidmjqx';
 
-function resolveTargetSupabaseUrl(): string {
-  if (process.env.VITE_SUPABASE_URL) return process.env.VITE_SUPABASE_URL;
-  const envPath = path.resolve(process.cwd(), '.env.local');
-  if (fs.existsSync(envPath)) {
-    const match = fs.readFileSync(envPath, 'utf8').match(/^VITE_SUPABASE_URL\s*=\s*(.+)$/m);
-    if (match) return match[1].trim().replace(/^['"]|['"]$/g, '');
-  }
-  return '';
-}
-
-const targetSupabaseUrl = resolveTargetSupabaseUrl();
+const targetSupabaseUrl = loadEnv('production', process.cwd()).VITE_SUPABASE_URL?.trim() ?? '';
 if (targetSupabaseUrl.toLowerCase().includes(BLOCKED_PROD_PROJECT_REF)) {
   throw new Error(
-    `[SAFETY GUARD] Dừng Playwright E2E! VITE_SUPABASE_URL đang trỏ tới production (${BLOCKED_PROD_PROJECT_REF}): ${targetSupabaseUrl}`
+    '[SAFETY GUARD] Dừng Playwright E2E vì VITE_SUPABASE_URL trỏ tới Production.'
   );
 }
 
 // Environment Allowlist E2E Safety Check
 const isRemoteAllowed = process.env.E2E_ALLOW_REMOTE === 'true';
-if (targetSupabaseUrl) {
-  try {
-    const parsed = new URL(targetSupabaseUrl);
-    const host = parsed.hostname.toLowerCase();
-    const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '::1';
-    const isStaging = host.includes('staging') || host.includes('test') || host.includes('dev');
-    if (!isLocal && !isStaging && !isRemoteAllowed) {
-      throw new Error(
-        `[SAFETY GUARD] E2E Environment Blocked: URL "${targetSupabaseUrl}" không thuộc allowlist (localhost, 127.0.0.1, staging) và E2E_ALLOW_REMOTE chưa được bật.`
-      );
-    }
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('[SAFETY GUARD]')) {
-      throw err;
-    }
-  }
+let target: URL;
+try {
+  target = new URL(targetSupabaseUrl);
+} catch {
+  throw new Error('[SAFETY GUARD] Cần cấu hình VITE_SUPABASE_URL hợp lệ để chạy E2E.');
 }
+if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
+  throw new Error('[SAFETY GUARD] URL Supabase phải dùng HTTP(S) và không chứa thông tin đăng nhập.');
+}
+const host = target.hostname.toLowerCase();
+const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(host);
+const isStaging = host.split('.').includes('staging');
+if (!isLocal && !isStaging && !isRemoteAllowed) {
+  throw new Error('[SAFETY GUARD] Supabase E2E phải thuộc allowlist local/staging hoặc được cho phép rõ ràng.');
+}
+process.env.VITE_SUPABASE_URL = targetSupabaseUrl;
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -68,7 +56,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run preview -- --port 4173 --host 127.0.0.1',
+    command: 'npm run build && npm run preview -- --port 4173 --host 127.0.0.1',
+    env: { VITE_SUPABASE_URL: targetSupabaseUrl },
     url: 'http://127.0.0.1:4173',
     reuseExistingServer: false,
     timeout: 60_000,

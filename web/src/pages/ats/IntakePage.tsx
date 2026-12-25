@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import { PageHeader } from '../../components/layout';
+import { CsvImportPreviewPanel } from '../../components/ui/CsvImportPreviewPanel';
 import {
   KpiCard,
   Card,
@@ -893,6 +894,15 @@ export const IntakePage: React.FC = () => {
         </form>
       </Modal>
 
+      <CsvImportPreviewPanel
+        title="Kiểm tra nhanh file CSV ứng viên trước khi nhập hàng loạt"
+        onConfirm={(rows) => {
+          setToast({
+            ok: true,
+            text: `Đã xác thực ${rows.length} dòng CSV hợp lệ, sẵn sàng gửi lên quy trình tiếp nhận.`,
+          });
+        }}
+      />
 
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
     </div>

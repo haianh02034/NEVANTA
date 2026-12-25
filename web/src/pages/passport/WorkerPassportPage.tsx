@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import { PageHeader } from '../../components/layout';
+import { WorkerTimelinePanel } from '../../components/ui/WorkerTimelinePanel';
 import { resolveUserName } from '../../utils/displayNames';
 import {
   KpiCard,
@@ -912,6 +913,12 @@ const WorkerPassportPage: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      <WorkerTimelinePanel
+        events={[]}
+        includeCommercial={false}
+        title="Vòng đời lao động 360° (chờ đồng bộ sự kiện)"
+      />
 
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
     </div>
