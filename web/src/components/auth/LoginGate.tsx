@@ -155,9 +155,17 @@ export const LoginGate: React.FC<{ children: React.ReactNode }> = ({ children })
               </div>
 
               <div>
-                <label htmlFor="login-password" className="block text-xs font-semibold text-[#334155] mb-1.5">
-                  Mật khẩu
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="login-password" className="block text-xs font-semibold text-[#334155]">
+                    Mật khẩu
+                  </label>
+                  <Link
+                    to="/auth/reset-password"
+                    className="text-xs font-semibold text-[#1D5CE5] hover:underline"
+                  >
+                    Quên mật khẩu?
+                  </Link>
+                </div>
                 <div className="relative">
                   <KeyRound className="w-4 h-4 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input

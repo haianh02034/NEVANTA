@@ -105,6 +105,16 @@ const AppRoutes: React.FC = () => (
       }
     />
 
+    {/* Public Password Recovery Flow (No Login) */}
+    <Route
+      path="/auth/reset-password"
+      element={resolvePage('./modules/auth/pages/ResetPasswordPage.tsx', {
+        title: 'Khôi phục mật khẩu',
+        subtitle: 'Xác minh mã 8 chữ số và đặt lại mật khẩu an toàn.',
+        owner: '@ops-ui',
+      })}
+    />
+
     {/* Internal Operations Workbench (Protected by LoginGate) */}
     <Route
       path="/*"
