@@ -10,9 +10,9 @@ import {
   UserX,
   Send,
 } from 'lucide-react';
-import { useNevantaStore } from '../../store/useNevantaStore';
-import { PageHeader } from '../../components/layout';
-import { resolveUserName } from '../../utils/displayNames';
+import { useNevantaStore } from '../../../store/useNevantaStore';
+import { PageHeader } from '../../../components/layout';
+import { resolveUserName } from '../../../utils/displayNames';
 import {
   Card,
   CardHeader,
@@ -33,7 +33,7 @@ import {
   ToastBanner,
   type ToastMessage,
   type StepItem,
-} from '../../components/ui';
+} from '../../../components/ui';
 
 const formatDateVn = (iso?: string): string => {
   if (!iso) return '—';

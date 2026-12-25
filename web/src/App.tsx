@@ -140,7 +140,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/crm/customers"
                 element={resolvePage(
-                  './pages/crm/CustomersPage.tsx',
+                  './modules/crm/pages/CustomersPage.tsx',
                   {
                     title: 'Khách hàng, Nhà máy & Chiến dịch (UC-01)',
                     subtitle: 'Quản trị KH-01/KH-02, danh sách đầu mối customer_contacts và đơn tuyển.',
@@ -152,7 +152,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/crm/jds"
                 element={resolvePage(
-                  './pages/crm/JdManagementPage.tsx',
+                  './modules/crm/pages/JdManagementPage.tsx',
                   {
                     title: 'Phiên bản JD & Xác nhận trực tiếp ACT-03 (UC-02, UC-03)',
                     subtitle: 'Quản lý JD v1 → v2, Anh Hữu xác nhận trực tiếp (A01-3) và tách bản công bố.',
@@ -164,7 +164,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/crm/catalogs"
                 element={resolvePage(
-                  './pages/crm/CatalogsPage.tsx',
+                  './modules/crm/pages/CatalogsPage.tsx',
                   {
                     title: 'Danh mục nền & Chỉ tiêu KPI SPD (UC-27, UC-36)',
                     subtitle: 'Danh mục nghề, kỹ năng chuẩn hóa và chỉ tiêu KPI theo kỳ.',

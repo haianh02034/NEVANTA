@@ -1,8 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { BookOpen, Award, Target, Plus, Pencil, CheckCircle2 } from 'lucide-react';
-import { useNevantaStore } from '../../store/useNevantaStore';
-import { PageHeader } from '../../components/layout';
-import { resolveUserName } from '../../utils/displayNames';
+import { useNevantaStore } from '../../../store/useNevantaStore';
+import { PageHeader } from '../../../components/layout';
+import { resolveUserName } from '../../../utils/displayNames';
 import {
   Card,
   CardBody,
@@ -19,7 +19,7 @@ import {
   SelectInput,
   ToastBanner,
   type ToastMessage,
-} from '../../components/ui';
+} from '../../../components/ui';
 
 const OCCUPATION_LABELS: Record<string, string> = {
   PRODUCTION: 'Sản xuất',

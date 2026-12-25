@@ -1,4 +1,4 @@
-export * from './mappers/crm';
+export * from '../modules/crm';
 export * from './mappers/publication';
 export * from './mappers/recruitment';
 export * from './mappers/partner';

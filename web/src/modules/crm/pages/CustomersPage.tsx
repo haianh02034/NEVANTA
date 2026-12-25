@@ -10,8 +10,8 @@ import {
   Plus,
   Pencil,
 } from 'lucide-react';
-import { useNevantaStore } from '../../store/useNevantaStore';
-import { PageHeader } from '../../components/layout';
+import { useNevantaStore } from '../../../store/useNevantaStore';
+import { PageHeader } from '../../../components/layout';
 import {
   KpiCard,
   Card,
@@ -29,7 +29,7 @@ import {
   HighlightMetricBar,
   ToastBanner,
   type ToastMessage,
-} from '../../components/ui';
+} from '../../../components/ui';
 
 const formatDateVn = (iso?: string): string => {
   if (!iso) return '—';

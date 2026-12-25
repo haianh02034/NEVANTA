@@ -1,5 +1,5 @@
-import type { Campaign, Customer, CustomerContact, Hub, JdVersion, JobCatalogItem, KpiTarget, Requisition, Site, SkillsCatalogItem } from '../../types/domain';
-import { type DbRow, str, optStr, num, bool, strArr, obj, dateSlice } from './shared';
+import type { Campaign, Customer, CustomerContact, Hub, JdVersion, JobCatalogItem, KpiTarget, Requisition, Site, SkillsCatalogItem } from '../../../types/domain';
+import { type DbRow, str, optStr, num, bool, strArr, obj, dateSlice } from '../../../lib/mappers/shared';
 
 export function mapHub(r: DbRow): Hub {
   return {
