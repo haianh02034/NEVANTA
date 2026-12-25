@@ -75,8 +75,7 @@ const Reveal: React.FC<{
 };
 
 export const CareersPortalPage: React.FC = () => {
-  const { locale, setLocale, webPublications, webContents, hubs, submitPublicApplication } =
-    useNevantaStore();
+  const { locale, setLocale, webPublications, webContents, hubs } = useNevantaStore();
   const isVi = locale === 'vi';
 
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -108,6 +107,74 @@ export const CareersPortalPage: React.FC = () => {
 
   const [consentGranted, setConsentGranted] = useState(false);
   const [customIdemKey, setCustomIdemKey] = useState('');
+  const turnstileSiteKey = (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined)?.trim() || '';
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
+  const turnstileWidgetIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!turnstileSiteKey || typeof window === 'undefined') {
+      setTurnstileToken('');
+      return;
+    }
+
+    type TurnstileApi = {
+      render: (
+        el: HTMLElement,
+        opts: {
+          sitekey: string;
+          callback: (token: string) => void;
+          'expired-callback': () => void;
+          'error-callback': () => void;
+        }
+      ) => string;
+      remove?: (widgetId: string) => void;
+    };
+
+    const getTurnstile = () => (window as unknown as { turnstile?: TurnstileApi }).turnstile;
+
+    const mountWidget = () => {
+      const api = getTurnstile();
+      const el = turnstileContainerRef.current;
+      if (!api || !el || turnstileWidgetIdRef.current) return;
+      turnstileWidgetIdRef.current = api.render(el, {
+        sitekey: turnstileSiteKey,
+        callback: (token: string) => setTurnstileToken(token),
+        'expired-callback': () => setTurnstileToken(''),
+        'error-callback': () => setTurnstileToken(''),
+      });
+    };
+
+    if (getTurnstile()) {
+      mountWidget();
+    } else {
+      const scriptId = 'cf-turnstile-script';
+      let script = document.getElementById(scriptId) as HTMLScriptElement | null;
+      if (!script) {
+        script = document.createElement('script');
+        script.id = scriptId;
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        script.async = true;
+        script.defer = true;
+        document.head.appendChild(script);
+      }
+      script.addEventListener('load', mountWidget);
+      return () => {
+        script?.removeEventListener('load', mountWidget);
+        if (turnstileWidgetIdRef.current) {
+          getTurnstile()?.remove?.(turnstileWidgetIdRef.current);
+          turnstileWidgetIdRef.current = null;
+        }
+      };
+    }
+
+    return () => {
+      if (turnstileWidgetIdRef.current) {
+        getTurnstile()?.remove?.(turnstileWidgetIdRef.current);
+        turnstileWidgetIdRef.current = null;
+      }
+    };
+  }, [turnstileSiteKey]);
   const [receipt, setReceipt] = useState<{
     receiptId: string;
     submissionId: string;
@@ -155,29 +222,128 @@ export const CareersPortalPage: React.FC = () => {
       return;
     }
 
+    if (!consentGranted) {
+      setToast({
+        ok: false,
+        text: isVi
+          ? 'Bắt buộc đồng ý chính sách bảo vệ dữ liệu cá nhân (I18).'
+          : 'Personal data consent (I18) is required.',
+      });
+      return;
+    }
+
+    const isProd = Boolean(import.meta.env.PROD);
+    if (isProd && !turnstileSiteKey) {
+      setToast({
+        ok: false,
+        text: isVi
+          ? 'Hệ thống xác minh bảo mật chưa được cấu hình (fail-closed). Vui lòng thử lại sau.'
+          : 'Security verification is not configured (fail-closed). Please try again later.',
+      });
+      return;
+    }
+
+    if ((turnstileSiteKey || isProd) && !turnstileToken) {
+      setToast({
+        ok: false,
+        text: isVi
+          ? 'Vui lòng hoàn tất xác minh bảo mật trước khi gửi hồ sơ.'
+          : 'Please complete the security verification before submitting.',
+      });
+      return;
+    }
+
+    const supabaseUrl = ((import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? '')
+      .trim()
+      .replace(/\/+$/, '');
+    const supabaseAnonKey = (
+      (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ?? ''
+    ).trim();
+
+    if (!supabaseUrl || !supabaseAnonKey) {
+      setToast({
+        ok: false,
+        text: isVi
+          ? 'Cổng tiếp nhận hồ sơ chưa sẵn sàng. Vui lòng thử lại sau.'
+          : 'Application endpoint is not configured. Please try again later.',
+      });
+      return;
+    }
+
+    const idempotencyKey =
+      customIdemKey.trim() ||
+      (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `idem-${crypto.randomUUID()}`
+        : `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+
     setBusy(true);
     try {
-      const res = await submitPublicApplication({
-        publicationId: selectedJob.publicationId,
-        fullName: fullName.trim(),
-        phone: phone.trim(),
-        consentGranted,
-        idempotencyKey: customIdemKey.trim() || undefined,
-        locale,
-        noticeVersion: 'I18-v1.0',
+      const resp = await fetch(`${supabaseUrl}/functions/v1/submit-public-application`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${supabaseAnonKey}`,
+        },
+        body: JSON.stringify({
+          publicationId: selectedJob.publicationId,
+          fullName: fullName.trim(),
+          phone: phone.trim(),
+          consentGranted,
+          idempotencyKey,
+          turnstileToken: turnstileToken || undefined,
+          locale,
+          noticeVersion: 'I18-v1.0',
+        }),
       });
 
-      setToast({ ok: res.ok, text: res.message });
-      if (res.ok && res.data) {
-        setReceipt({
-          receiptId: res.data.receiptId,
-          submissionId: res.data.submissionId,
-          correlationId: res.data.correlationId || res.data.receiptId,
-          duplicate: res.data.duplicate,
-          jobTitle: isVi ? selectedJob.titleVi : selectedJob.titleEn,
-          submittedAt: new Date().toLocaleString(isVi ? 'vi-VN' : 'en-US'),
+      const payload = (await resp.json().catch(() => null)) as {
+        ok?: boolean;
+        receipt_id?: string;
+        submission_id?: string;
+        correlation_id?: string;
+        duplicate?: boolean;
+        message?: string;
+        error_code?: string;
+      } | null;
+
+      if (!resp.ok || !payload?.ok || !payload.receipt_id || !payload.submission_id) {
+        setToast({
+          ok: false,
+          text:
+            payload?.message ??
+            (isVi
+              ? 'Không thể gửi hồ sơ. Vui lòng hoàn tất xác minh bảo mật và thử lại.'
+              : 'Unable to submit application. Please complete verification and try again.'),
         });
+        return;
       }
+
+      setToast({
+        ok: true,
+        text: payload.duplicate
+          ? isVi
+            ? `Yêu cầu trùng khóa idempotency (${idempotencyKey}) — trả lại mã biên nhận cũ ${payload.receipt_id}.`
+            : `Duplicate idempotency key (${idempotencyKey}) — returned original receipt ${payload.receipt_id}.`
+          : isVi
+          ? `Nộp hồ sơ thành công! Mã biên nhận: ${payload.receipt_id}`
+          : `Application submitted! Receipt ID: ${payload.receipt_id}`,
+      });
+      setReceipt({
+        receiptId: payload.receipt_id,
+        submissionId: payload.submission_id,
+        correlationId: payload.correlation_id || payload.receipt_id,
+        duplicate: Boolean(payload.duplicate),
+        jobTitle: isVi ? selectedJob.titleVi : selectedJob.titleEn,
+        submittedAt: new Date().toLocaleString(isVi ? 'vi-VN' : 'en-US'),
+      });
+    } catch {
+      setToast({
+        ok: false,
+        text: isVi
+          ? 'Lỗi kết nối khi gửi hồ sơ. Vui lòng thử lại.'
+          : 'Network error while submitting application. Please try again.',
+      });
     } finally {
       setBusy(false);
     }
@@ -188,6 +354,7 @@ export const CareersPortalPage: React.FC = () => {
     setPhone('');
     setConsentGranted(false);
     setCustomIdemKey('');
+    setTurnstileToken('');
     setReceipt(null);
   };
 
@@ -1003,9 +1170,36 @@ export const CareersPortalPage: React.FC = () => {
                       </span>
                     </label>
 
+                    {turnstileSiteKey && (
+                      <div
+                        ref={turnstileContainerRef}
+                        data-turnstile-token={turnstileToken}
+                        className="py-1"
+                      />
+                    )}
+
+                    {import.meta.env.PROD && !turnstileSiteKey && (
+                      <Callout
+                        tone="warning"
+                        title={
+                          isVi
+                            ? 'Xác minh bảo mật chưa sẵn sàng'
+                            : 'Security Verification Unavailable'
+                        }
+                      >
+                        {isVi
+                          ? 'Thiếu cấu hình VITE_TURNSTILE_SITE_KEY trên môi trường Production (fail-closed).'
+                          : 'Missing VITE_TURNSTILE_SITE_KEY in production (fail-closed).'}
+                      </Callout>
+                    )}
+
                     <button
                       type="submit"
-                      disabled={busy}
+                      disabled={
+                        busy ||
+                        Boolean(import.meta.env.PROD && !turnstileSiteKey) ||
+                        Boolean(turnstileSiteKey && !turnstileToken)
+                      }
                       className="w-full min-h-[48px] bg-[#064FBC] hover:bg-[#053E96] disabled:opacity-60 text-[#FFFFFF] text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
                       <ShieldCheck className="w-4 h-4" />

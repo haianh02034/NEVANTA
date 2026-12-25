@@ -12,6 +12,12 @@ export default defineConfig(({ mode }) => {
         '[PLAN-SEC-04] Production build aborted: VITE_ENABLE_UAT_SWITCHER and VITE_UAT_PASSWORD must be unset/false in production.'
       );
     }
+    const hasTurnstileSiteKey = Boolean(String(env.VITE_TURNSTILE_SITE_KEY || '').trim());
+    if (!hasTurnstileSiteKey) {
+      throw new Error(
+        '[WEB-03/SEC-04] Production build aborted: VITE_TURNSTILE_SITE_KEY must be set in production.'
+      );
+    }
   }
   const supabaseOrigin = (() => {
     try {
