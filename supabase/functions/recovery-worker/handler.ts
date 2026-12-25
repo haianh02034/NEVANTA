@@ -319,10 +319,11 @@ export function createRecoveryWorkerHandler(deps: RecoveryWorkerDeps) {
     for (const row of rows) {
       const expired = Date.parse(row.expires_at) <= currentMs;
       if (expired || row.attempts >= row.max_attempts || !row.access_token_enc) {
+        const eventCode = expired ? 'REVOCATION_WINDOW_EXPIRED' : 'REVOCATION_RETRIES_EXHAUSTED';
         await deps.callRpc('rpc_recovery_alert_it_admin', {
-          p_user_id: row.user_id,
-          p_reason_code: expired ? 'REVOCATION_WINDOW_EXPIRED' : 'REVOCATION_RETRIES_EXHAUSTED',
-          p_revocation_id: row.id,
+          p_event_code: eventCode,
+          p_object_id: row.id,
+          p_summary: `Không thể thu hồi phiên sau khi đổi mật khẩu (user_id=${row.user_id}).`,
         });
         await deps.restRequest(
           `/rest/v1/auth_session_revocation_queue?id=eq.${encodeURIComponent(row.id)}`,
@@ -375,9 +376,9 @@ export function createRecoveryWorkerHandler(deps: RecoveryWorkerDeps) {
         stats.succeeded += 1;
       } else if (nextAttempts >= row.max_attempts || currentMs + RETRY_BACKOFF_MS >= Date.parse(row.expires_at)) {
         await deps.callRpc('rpc_recovery_alert_it_admin', {
-          p_user_id: row.user_id,
-          p_reason_code: 'REVOCATION_RETRIES_EXHAUSTED',
-          p_revocation_id: row.id,
+          p_event_code: 'REVOCATION_RETRIES_EXHAUSTED',
+          p_object_id: row.id,
+          p_summary: `Không thể thu hồi phiên sau khi đổi mật khẩu (user_id=${row.user_id}).`,
         });
         await deps.restRequest(
           `/rest/v1/auth_session_revocation_queue?id=eq.${encodeURIComponent(row.id)}`,

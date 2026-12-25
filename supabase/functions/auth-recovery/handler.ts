@@ -494,7 +494,6 @@ export function createAuthRecoveryHandler(deps: AuthRecoveryDeps) {
         p_email_hmac: emailHmac,
         p_otp_hmac: otpHmac,
         p_ip_hmac: ipHmac,
-        p_max_code_attempts: 5,
         p_max_ip_attempts: 15,
       });
     } catch {
