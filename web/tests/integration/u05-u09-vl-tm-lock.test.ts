@@ -730,27 +730,35 @@ describe('U05-U09: Dx Schedule, K03A/K03B Reconciliation, Support Cases, Commerc
     expect(denyLog?.length).toBe(1);
 
     // TC-U07-03: UC-30 <= 5M approved by ACT-03 with PBC-* voucher; > 5M denied for ACT-03 and approved by ACT-12
+    const supportCost = {
+      p_case_id: caseId,
+      p_incurred_date: '2024-12-31',
+      p_evidence_id: evId,
+    };
     const app35 = await callRpc<{ ok: boolean; voucher_code: string; cost_id: string }>(
       ops,
       'rpc_approve_support_service_cost',
-      { p_case_id: caseId, p_amount: 3500000 }
+      { ...supportCost, p_amount: 3500000 }
     );
     expect(app35.data?.ok).toBe(true);
     expect(app35.data?.voucher_code).toMatch(/^PBC-/);
 
     const { data: costRow1 } = await adminClient
       .from('cost_records')
-      .select('borne_by, amount, voucher_code')
+      .select('borne_by, amount, voucher_code, incurred_date, period_code, evidence_id')
       .eq('cost_id', app35.data!.cost_id)
       .single();
     expect(costRow1?.borne_by).toBe('NEVANTA');
     expect(costRow1?.amount).toBe(3500000);
+    expect(costRow1?.incurred_date).toBe(supportCost.p_incurred_date);
+    expect(costRow1?.period_code).toBe('Q4/2024');
+    expect(costRow1?.evidence_id).toBe(evId);
 
     // > 5M denied for ACT-03, allowed for ACT-12
     const deny65 = await callRpc<{ ok: boolean; error_code?: string }>(
       ops,
       'rpc_approve_support_service_cost',
-      { p_case_id: caseId, p_amount: 6500000 }
+      { ...supportCost, p_amount: 6500000 }
     );
     expect(deny65.data?.ok).toBe(false);
     expect(deny65.data?.error_code).toBe('DENY');
@@ -758,7 +766,7 @@ describe('U05-U09: Dx Schedule, K03A/K03B Reconciliation, Support Cases, Commerc
     const app65 = await callRpc<{ ok: boolean; voucher_code: string; cost_id: string }>(
       pm,
       'rpc_approve_support_service_cost',
-      { p_case_id: caseId, p_amount: 6500000 }
+      { ...supportCost, p_amount: 6500000 }
     );
     expect(app65.data?.ok).toBe(true);
     expect(app65.data?.voucher_code).toMatch(/^PBC-/);
@@ -1184,6 +1192,7 @@ describe('U05-U09: Dx Schedule, K03A/K03B Reconciliation, Support Cases, Commerc
     expect(ev20.data?.adjustment_id).toBeNull();
 
     // TC-U08-05: Cost missing evidence_id blocked; valid cost + START/RETENTION allocation succeeds
+    const costPeriod = uniqueId('TEST-U08-COST-PERIOD');
     const badCost = await callRpc<{ ok: boolean; error_code?: string }>(fin, 'rpc_record_cost', {
       p_hub_id: 'HUB-DHP',
       p_customer_id: custId,
@@ -1192,6 +1201,7 @@ describe('U05-U09: Dx Schedule, K03A/K03B Reconciliation, Support Cases, Commerc
       p_amount: 500000,
       p_borne_by: 'NEVANTA',
       p_evidence_id: '',
+      p_period_code: costPeriod,
     });
     expect(badCost.data?.ok).toBe(false);
     expect(badCost.data?.error_code).toBe('EVIDENCE_REQUIRED');
@@ -1211,10 +1221,11 @@ describe('U05-U09: Dx Schedule, K03A/K03B Reconciliation, Support Cases, Commerc
       p_amount: 900000,
       p_borne_by: 'NEVANTA',
       p_evidence_id: 'EV-D1-01',
+      p_period_code: costPeriod,
     });
     const zeroAlloc = await callRpc<{ ok: boolean; error_code?: string }>(fin, 'rpc_allocate_costs', {
       p_cost_id: zeroCost.data!.cost_id,
-      p_period_code: 'Q1/2027',
+      p_period_code: costPeriod,
     });
     expect(zeroAlloc.data?.ok).toBe(false);
     expect(zeroAlloc.data?.error_code).toBe('ZERO_DENOMINATOR');
@@ -1262,6 +1273,7 @@ describe('U05-U09: Dx Schedule, K03A/K03B Reconciliation, Support Cases, Commerc
       p_amount: 1200000,
       p_borne_by: 'NEVANTA',
       p_evidence_id: 'EV-D1-01',
+      p_period_code: costPeriod,
     });
     const noRetAlloc = await callRpc<{
       ok: boolean;
@@ -1269,7 +1281,7 @@ describe('U05-U09: Dx Schedule, K03A/K03B Reconciliation, Support Cases, Commerc
       retention_denominator: number;
     }>(fin, 'rpc_allocate_costs', {
       p_cost_id: noRetCost.data!.cost_id,
-      p_period_code: 'Q1/2027',
+      p_period_code: costPeriod,
     });
     expect(noRetAlloc.data?.ok).toBe(true);
     expect(noRetAlloc.data?.start_denominator).toBe(1);
@@ -1309,6 +1321,7 @@ describe('U05-U09: Dx Schedule, K03A/K03B Reconciliation, Support Cases, Commerc
       p_amount: 1000000,
       p_borne_by: 'NEVANTA',
       p_evidence_id: 'EV-D1-01',
+      p_period_code: costPeriod,
     });
     expect(okCost.data?.ok).toBe(true);
 
@@ -1319,7 +1332,7 @@ describe('U05-U09: Dx Schedule, K03A/K03B Reconciliation, Support Cases, Commerc
       retention_denominator: number;
     }>(fin, 'rpc_allocate_costs', {
       p_cost_id: okCost.data!.cost_id,
-      p_period_code: 'Q1/2027',
+      p_period_code: costPeriod,
     });
     expect(alloc.data?.ok).toBe(true);
     expect(alloc.data?.allocation_ids.length).toBeGreaterThanOrEqual(2);

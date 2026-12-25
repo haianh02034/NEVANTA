@@ -32,6 +32,8 @@ DROP TRIGGER trg_lock_financial_period_for_snapshot ON public.period_snapshots;
 DROP FUNCTION public._fn_lock_financial_period_for_snapshot();
 DROP INDEX public.uq_placements_origin_application;
 DROP INDEX public.uq_checkpoint_conclusions_approved_version;
+DROP FUNCTION public.rpc_approve_support_service_cost(TEXT, DATE, TEXT, BIGINT);
+ALTER TABLE public.cost_records ALTER COLUMN period_code SET DEFAULT 'Q1/2027';
 
 DO $$
 DECLARE
@@ -43,6 +45,9 @@ BEGIN
   END LOOP;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.rpc_approve_support_service_cost(TEXT, BIGINT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.rpc_approve_support_service_cost(TEXT, BIGINT) TO authenticated;
 
 -- Rebuild the key index in the same transaction so an intermediate key need
 -- not be compatible with a key that another row is about to relinquish.

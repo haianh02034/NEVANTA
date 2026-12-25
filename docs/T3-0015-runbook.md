@@ -17,26 +17,29 @@ Nếu có nhóm trùng, đối soát với chủ dữ liệu và chạy lại pr
 `T3_0015_DUPLICATES` ghi số nhóm theo bảng. Migration thực hiện lại phép
 kiểm tra trong cùng transaction với thay đổi schema và backfill.
 
-## Các nơi đang dựa vào mặc định `Q1/2027`
+## Mã kỳ chi phí
 
-| Nơi sử dụng | Đề xuất |
+| Nơi từng dùng mặc định `Q1/2027` | Hành vi sau migration |
 | --- | --- |
-| [Default cột `cost_records.period_code`](../supabase/migrations/202612110005_schema_completion_and_constraints.sql#L745) và [RPC duyệt chi hỗ trợ](../supabase/migrations/202612110006_rbac_rls_and_rpcs.sql#L3688) | Ghi rõ mã kỳ trong RPC theo ngày nghiệp vụ đã được phê duyệt, rồi bỏ default cột để lượt ghi thiếu kỳ trả lỗi rõ ràng. |
-| [`rpc_record_cost`](../supabase/migrations/202612240015_t3_transaction_integrity.sql) | Bỏ default tham số và fallback khi truyền `NULL` sau khi các caller gửi mã kỳ tường minh. |
-| [`rpc_allocate_costs`](../supabase/migrations/202612110007_gate2_fixes.sql#L789) | Yêu cầu caller chọn kỳ phân bổ tường minh. |
-| [`useFinanceActions.ts`](../web/src/store/actions/useFinanceActions.ts#L65), [kiểu store](../web/src/store/nevantaStoreTypes.ts#L597) và [`CostsPage.tsx`](../web/src/pages/commercial/CostsPage.tsx#L90) | Bỏ giá trị mặc định và các fallback khi nhập trống, kể cả ô kỳ của dòng được chọn. Giữ ví dụ định dạng trong placeholder nếu cần. |
+| [`cost_records.period_code` và RPC duyệt chi hỗ trợ](../supabase/migrations/202612240015_t3_transaction_integrity.sql) | Bỏ default của cột. RPC hỗ trợ tự tính mã kỳ từ ngày phát sinh và ghi cả ngày, kỳ, mã chứng từ. |
+| [`rpc_record_cost` và `rpc_allocate_costs`](../supabase/migrations/202612240015_t3_transaction_integrity.sql) | Caller truyền mã kỳ tường minh. Giá trị thiếu hoặc trống trả `PERIOD_REQUIRED`. |
+| [`useFinanceActions.ts`](../web/src/store/actions/useFinanceActions.ts) và [`CostsPage.tsx`](../web/src/pages/commercial/CostsPage.tsx) | Người dùng nhập mã kỳ khi ghi hoặc phân bổ chi phí. Bản ghi cũ thiếu kỳ hiển thị “chưa xác định”. |
 
-Seed và test dùng `Q1/2027` tường minh làm fixture. Với chi phí hỗ trợ,
-RPC hiện gán `incurred_date` bằng ngày duyệt tại DB. Nếu kỳ phải theo ngày
-thực tế phát sinh, cần nguồn ngày thực tế được kiểm chứng từ hồ sơ hoặc
-chứng từ. Phương án xác định kỳ cần được chốt trước khi bỏ mặc định ở luồng này.
+Seed và test dùng `Q1/2027` tường minh làm fixture. Khi duyệt chi hỗ trợ,
+người duyệt nhập ngày thực tế phát sinh và chọn chứng từ hợp lệ của vụ việc.
+`rpc_approve_support_service_cost(p_case_id, p_incurred_date, p_evidence_id, p_amount)`
+kiểm tra ngày theo múi giờ Việt Nam và tự tính mã quý `Qn/YYYY`.
+`PERIOD_LOCKED` giữ nguyên đề nghị và hướng người duyệt sang luồng điều chỉnh
+bản chốt kỳ. Chữ ký RPC chỉ nhận mã vụ việc và số tiền đã được gỡ.
 
 ## Phục hồi sau khi migration đã commit
 
 Lỗi trong quá trình áp dụng làm transaction migration rollback. Với migration
 đã commit, thử quy trình phục hồi trên một bản sao local trước. Dừng ghi
 nghiệp vụ, sao lưu nhất quán và xác nhận đây là thay đổi schema mới nhất
-trước khi chạy SQL rollback bằng tài khoản migration.
+trước khi chạy [SQL rollback](../supabase/scripts/t3_0015_rollback.sql) bằng
+tài khoản migration. Triển khai đồng bộ phiên bản UI và RPC đích khi rollback
+vì chữ ký RPC duyệt chi hỗ trợ thay đổi.
 
 Bản phục hồi giữ `entitlement_key` theo `charge_id` trong schema riêng.
 Rollback khôi phục khóa của các dòng còn tồn tại theo bản lưu. Khoản phát

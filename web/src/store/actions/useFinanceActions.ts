@@ -71,7 +71,7 @@ const recordCost: NevantaStoreValue['recordCost'] = useCallback(
         p_amount: payload.amount,
         p_borne_by: payload.borneBy,
         p_evidence_id: payload.evidenceId,
-        p_period_code: payload.periodCode ?? 'Q1/2027',
+        p_period_code: payload.periodCode,
         p_campaign_id: payload.campaignId ?? null,
         p_requisition_id: payload.requisitionId ?? null,
         p_case_id: payload.caseId ?? null,
@@ -83,7 +83,7 @@ const recordCost: NevantaStoreValue['recordCost'] = useCallback(
 );
 
 const allocateCosts: NevantaStoreValue['allocateCosts'] = useCallback(
-  (costId, periodCode = 'Q1/2027') =>
+  (costId, periodCode) =>
     callRpc(
       'rpc_allocate_costs',
       { p_cost_id: costId, p_period_code: periodCode },

@@ -567,7 +567,12 @@ export interface NevantaStoreValue {
     action: 'CREATE' | 'ASSIGN' | 'COMMENT' | 'CLOSE' | 'REOPEN',
     payload: Record<string, unknown>
   ) => Promise<ActionResult<{ caseId: string; status: string }>>;
-  approveSupportServicePurchase: (caseId: string, amount?: number) => Promise<ActionResult>;
+  approveSupportServicePurchase: (payload: {
+    caseId: string;
+    incurredDate: string;
+    evidenceId: string;
+    amount?: number;
+  }) => Promise<ActionResult>;
 
   // Commercial, Costs & Snapshot Actions
   manageFeeRule: (
@@ -602,14 +607,14 @@ export interface NevantaStoreValue {
     amount: number;
     borneBy: 'NEVANTA' | 'CUSTOMER';
     evidenceId: string;
-    periodCode?: string;
+    periodCode: string;
     campaignId?: string;
     requisitionId?: string;
     caseId?: string;
   }) => Promise<ActionResult<{ costId: string }>>;
   allocateCosts: (
     costId: string,
-    periodCode?: string
+    periodCode: string
   ) => Promise<ActionResult<{ allocationIds: string[]; startDenominator: number; retentionDenominator: number }>>;
   createPeriodSnapshot: (
     periodCode: string,

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   LifeBuoy,
   Clock,
@@ -57,6 +58,7 @@ const SupportCasesPage: React.FC = () => {
     currentRole,
     supportCases,
     caseEvents,
+    evidences,
     persons,
     placements,
     nevantaUsers,
@@ -85,7 +87,13 @@ const SupportCasesPage: React.FC = () => {
   const [assigneeId, setAssigneeId] = useState('usr-ops-huu');
   const [reopenOpen, setReopenOpen] = useState(false);
   const [reopenReason, setReopenReason] = useState('');
-  const [approveAmountInput, setApproveAmountInput] = useState('');
+  const [approvalDraft, setApprovalDraft] = useState<{
+    caseId: string;
+    amount: string;
+    incurredDate: string;
+    evidenceId: string;
+  } | null>(null);
+  const [lockedApproval, setLockedApproval] = useState<{ caseId: string; incurredDate: string; message: string } | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -114,6 +122,23 @@ const SupportCasesPage: React.FC = () => {
 
   const selected =
     visibleCases.find((sc) => sc.caseId === selectedCaseId) ?? visibleCases[0] ?? null;
+  const approval = approvalDraft && approvalDraft.caseId === selected?.caseId ? approvalDraft : null;
+  const approveAmountInput = approval?.amount ?? '';
+  const incurredDate = approval?.incurredDate ?? '';
+  const evidenceId = approval?.evidenceId ?? '';
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+  const lockedMessage =
+    lockedApproval && lockedApproval.caseId === selected?.caseId && lockedApproval.incurredDate === incurredDate
+      ? lockedApproval.message
+      : null;
+  const approvalEvidence = selected
+    ? evidences.filter((evidence) =>
+        evidence.personId === selected.personId &&
+        (evidence.objectRefId === selected.caseId || evidence.evidenceId === selected.evidenceId) &&
+        ['SUPPORT_ONLY', 'RESTRICTED'].includes(evidence.allowedUse) &&
+        !['EXPIRED', 'REVOKED'].includes(evidence.status)
+      )
+    : [];
 
   const selectedEvents = useMemo(
     () => (selected ? caseEvents.filter((ev) => ev.caseId === selected.caseId) : []),
@@ -199,16 +224,33 @@ const SupportCasesPage: React.FC = () => {
     }
   };
 
+  const updateApproval = (caseId: string, field: 'amount' | 'incurredDate' | 'evidenceId', value: string) => {
+    setApprovalDraft((draft) => ({
+      ...(draft?.caseId === caseId ? draft : { caseId, amount: '', incurredDate: '', evidenceId: '' }),
+      [field]: value,
+    }));
+  };
+
   const handleApproveService = async (caseId: string) => {
+    if (!incurredDate || incurredDate > today || !approvalEvidence.some((item) => item.evidenceId === evidenceId)) {
+      setToast({ ok: false, text: 'Vui lòng nhập ngày phát sinh hợp lệ và chọn chứng từ của vụ việc.' });
+      return;
+    }
     const customAmt = Number(approveAmountInput);
     setSubmitting(true);
     try {
-      const res = await approveSupportServicePurchase(
+      const res = await approveSupportServicePurchase({
         caseId,
-        Number.isFinite(customAmt) && customAmt > 0 ? customAmt : undefined
-      );
-      setToast({ ok: res.ok, text: res.message });
-      if (res.ok) setApproveAmountInput('');
+        incurredDate,
+        evidenceId,
+        amount: Number.isFinite(customAmt) && customAmt > 0 ? customAmt : undefined,
+      });
+      if (res.errorCode === 'PERIOD_LOCKED') {
+        setLockedApproval({ caseId, incurredDate, message: res.message });
+      } else {
+        setToast({ ok: res.ok, text: res.message });
+      }
+      if (res.ok) setApprovalDraft(null);
     } finally {
       setSubmitting(false);
     }
@@ -610,15 +652,48 @@ const SupportCasesPage: React.FC = () => {
                         label="Số tiền duyệt chi (VNĐ — để trống nếu giữ theo đề nghị)"
                         type="number"
                         value={approveAmountInput}
-                        onChange={(e) => setApproveAmountInput(e.target.value)}
+                        onChange={(e) => updateApproval(selected.caseId, 'amount', e.target.value)}
                         placeholder={String(selected.servicePurchaseAmount ?? 1500000)}
                       />
+                      {canApproveSelected && (
+                        <>
+                          <TextInput
+                            label="Ngày thực tế phát sinh"
+                            aria-label="Ngày thực tế phát sinh"
+                            type="date"
+                            required
+                            max={today}
+                            value={incurredDate}
+                            onChange={(e) => updateApproval(selected.caseId, 'incurredDate', e.target.value)}
+                          />
+                          <SelectInput
+                            label="Chứng từ chi phí hỗ trợ"
+                            aria-label="Chứng từ chi phí hỗ trợ"
+                            required
+                            value={evidenceId}
+                            options={[
+                              { value: '', label: 'Chọn chứng từ của vụ việc' },
+                              ...approvalEvidence.map((evidence) => ({ value: evidence.evidenceId, label: evidence.title })),
+                            ]}
+                            onChange={(e) => updateApproval(selected.caseId, 'evidenceId', e.target.value)}
+                          />
+                          {lockedMessage && (
+                            <Callout tone="warning">
+                              {lockedMessage}{' '}
+                              <Link to="/commercial/period-lock" className="font-semibold underline">
+                                Mở luồng điều chỉnh bản chốt kỳ
+                              </Link>
+                            </Callout>
+                          )}
+                        </>
+                      )}
                       {canApproveSelected ? (
                         <Button
                           className="w-full"
                           icon={<Receipt className="w-4 h-4" />}
                           onClick={() => handleApproveService(selected.caseId)}
-                          disabled={submitting}
+                          disabled={submitting || !incurredDate || incurredDate > today ||
+                            !approvalEvidence.some((item) => item.evidenceId === evidenceId) || Boolean(lockedMessage)}
                         >
                           {submitting ? 'Đang duyệt chi...' : 'Duyệt chi & Xuất phiếu PBC-*'}
                         </Button>

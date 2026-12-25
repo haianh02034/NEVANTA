@@ -117,12 +117,12 @@ const manageSupportCase: NevantaStoreValue['manageSupportCase'] = useCallback(
   [callRpc]
 );
 
-const approveSupportServicePurchase = useCallback(
-  (caseId: string, amount?: number) =>
+const approveSupportServicePurchase: NevantaStoreValue['approveSupportServicePurchase'] = useCallback(
+  ({ caseId, incurredDate, evidenceId, amount }) =>
     callRpc(
       'rpc_approve_support_service_cost',
-      { p_case_id: caseId, p_amount: amount ?? null },
-      (res) => `Đã duyệt chi hỗ trợ (${String(res.voucher_code)}) và hạch toán vào NEVANTA.`
+      { p_case_id: caseId, p_incurred_date: incurredDate, p_evidence_id: evidenceId, p_amount: amount ?? null },
+      (res) => `Đã duyệt chi hỗ trợ (${String(res.voucher_code)}) vào kỳ ${String(res.period_code)}.`
     ),
   [callRpc]
 );

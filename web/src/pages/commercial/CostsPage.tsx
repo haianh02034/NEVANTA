@@ -87,12 +87,12 @@ const CostsPage: React.FC = () => {
   const [newAmount, setNewAmount] = useState('2500000');
   const [newBorneBy, setNewBorneBy] = useState<'NEVANTA' | 'CUSTOMER'>('NEVANTA');
   const [newEvidenceId, setNewEvidenceId] = useState(evidences[0]?.evidenceId ?? '');
-  const [newPeriodCode, setNewPeriodCode] = useState('Q1/2027');
+  const [newPeriodCode, setNewPeriodCode] = useState('');
   const [newDescription, setNewDescription] = useState('');
   const [newCampaignId, setNewCampaignId] = useState('');
   const [newRequisitionId, setNewRequisitionId] = useState('');
 
-  const [allocPeriodCode, setAllocPeriodCode] = useState('Q1/2027');
+  const [allocPeriodCode, setAllocPeriodCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -181,6 +181,11 @@ const CostsPage: React.FC = () => {
       setToast({ ok: false, text: 'Vui lòng nhập diễn giải chi phí.' });
       return;
     }
+    const periodCode = newPeriodCode.trim();
+    if (!periodCode) {
+      setToast({ ok: false, text: 'Vui lòng nhập mã kỳ chi phí.' });
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await recordCost({
@@ -191,7 +196,7 @@ const CostsPage: React.FC = () => {
         amount: Number(newAmount) || 0,
         borneBy: newBorneBy,
         evidenceId: newEvidenceId.trim(),
-        periodCode: newPeriodCode.trim() || 'Q1/2027',
+        periodCode,
         campaignId: newCampaignId || undefined,
         requisitionId: newRequisitionId || undefined,
       });
@@ -207,9 +212,14 @@ const CostsPage: React.FC = () => {
   };
 
   const handleAllocateCost = async (costId: string) => {
+    const periodCode = allocPeriodCode.trim();
+    if (!periodCode) {
+      setToast({ ok: false, text: 'Vui lòng nhập mã kỳ phân bổ.' });
+      return;
+    }
     setSubmitting(true);
     try {
-      const res = await allocateCosts(costId, allocPeriodCode.trim() || 'Q1/2027');
+      const res = await allocateCosts(costId, periodCode);
       setToast({ ok: res.ok, text: res.message });
     } finally {
       setSubmitting(false);
@@ -501,7 +511,7 @@ const CostsPage: React.FC = () => {
                 <HighlightMetricBar
                   label={COST_CATEGORY_LABELS[selected.category] ?? selected.category}
                   sublabel={`${BORNE_BY_LABELS[selected.borneBy] ?? selected.borneBy} · Kỳ ${
-                    selected.periodCode ?? 'Q1/2027'
+                    selected.periodCode ?? 'chưa xác định'
                   }`}
                   value={`${selected.amount.toLocaleString('vi-VN')} đ`}
                 />

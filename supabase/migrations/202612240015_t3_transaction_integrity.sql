@@ -66,7 +66,9 @@ WHERE oid IN (
   'public.rpc_conclude_checkpoint_manual(text,text,text,text,boolean)'::regprocedure,
   'public.rpc_record_checkpoint_observation(text,text,boolean,boolean,boolean,text,text,text,text,date,date)'::regprocedure,
   'public.rpc_create_charge(text,text,text,text,text,text,text,text,text,text,bigint,text,text)'::regprocedure,
-  'public.rpc_record_cost(text,text,text,text,bigint,text,text,text,text,text,text)'::regprocedure
+  'public.rpc_record_cost(text,text,text,text,bigint,text,text,text,text,text,text)'::regprocedure,
+  'public.rpc_allocate_costs(text,text)'::regprocedure,
+  'public.rpc_approve_support_service_cost(text,bigint)'::regprocedure
 );
 
 
@@ -133,6 +135,9 @@ BEGIN
     v_old_customer := OLD.customer_id;
   END IF;
   IF TG_OP <> 'DELETE' THEN
+    IF NULLIF(btrim(NEW.period_code), '') IS NULL THEN
+      RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'PERIOD_REQUIRED';
+    END IF;
     v_new_period := NEW.period_code;
     v_new_customer := NEW.customer_id;
   END IF;
@@ -169,6 +174,8 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public._fn_guard_financial_period_write() FROM PUBLIC, anon, authenticated, service_role;
+
+ALTER TABLE public.cost_records ALTER COLUMN period_code DROP DEFAULT;
 
 CREATE TRIGGER trg_cost_records_financial_period
   BEFORE INSERT OR UPDATE OR DELETE ON public.cost_records
@@ -697,7 +704,7 @@ CREATE OR REPLACE FUNCTION rpc_record_cost(
   p_amount         BIGINT,
   p_borne_by       TEXT,
   p_evidence_id    TEXT,
-  p_period_code    TEXT DEFAULT 'Q1/2027',
+  p_period_code    TEXT DEFAULT NULL,
   p_campaign_id    TEXT DEFAULT NULL,
   p_requisition_id TEXT DEFAULT NULL,
   p_case_id        TEXT DEFAULT NULL
@@ -712,7 +719,7 @@ DECLARE
   v_user_id TEXT := auth_nevanta_user_id();
   v_cost_id TEXT := _fn_gen_id('COST');
   v_voucher TEXT;
-  v_period  TEXT := COALESCE(p_period_code, 'Q1/2027');
+  v_period  TEXT := NULLIF(btrim(p_period_code), '');
 BEGIN
   IF v_role NOT IN ('ACT-01', 'ACT-03', 'ACT-10', 'ACT-12') THEN
     RETURN _fn_deny_and_log('COST_RECORD', 'COST_RECORD', 'NEW', 'Không có quyền ghi nhận chi phí.');
@@ -723,6 +730,11 @@ BEGIN
   IF NULLIF(trim(COALESCE(p_evidence_id, '')), '') IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'error_code', 'EVIDENCE_REQUIRED',
       'message', 'Bắt buộc đính kèm chứng từ (evidence_id) khi ghi nhận chi phí (UC-21 / TC-U08-05).');
+  END IF;
+
+  IF v_period IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'PERIOD_REQUIRED',
+      'message', 'Vui lòng nhập mã kỳ chi phí.');
   END IF;
 
   -- The same transaction lock is taken when a financial snapshot is locked.
@@ -752,6 +764,206 @@ BEGIN
     'Ghi nhận chi phí ' || v_cost_id || ' (' || COALESCE(p_borne_by, 'NEVANTA') || ') = ' || p_amount || ' đ.');
 
   RETURN jsonb_build_object('ok', true, 'cost_id', v_cost_id);
+END;
+$$;
+
+DROP FUNCTION public.rpc_approve_support_service_cost(TEXT, BIGINT);
+
+CREATE FUNCTION public.rpc_approve_support_service_cost(
+  p_case_id       TEXT,
+  p_incurred_date DATE,
+  p_evidence_id   TEXT,
+  p_amount        BIGINT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions, pg_temp
+AS $$
+DECLARE
+  v_role     TEXT := auth_nevanta_role();
+  v_user_id  TEXT := auth_nevanta_user_id();
+  v_sc       support_cases%ROWTYPE;
+  v_amt      BIGINT;
+  v_voucher  TEXT;
+  v_period   TEXT;
+  v_evidence_id TEXT := NULLIF(btrim(p_evidence_id), '');
+  v_cost_id  TEXT := _fn_gen_id('COST');
+  v_app_id   TEXT := _fn_gen_id('APR');
+BEGIN
+  IF v_role IS NULL OR v_role NOT IN ('ACT-03', 'ACT-12') THEN
+    RETURN _fn_deny_and_log('SUPPORT_COST_APPROVE', 'SUPPORT_CASE', p_case_id, 'Chỉ ACT-03 (<=5M) hoặc ACT-12 được duyệt chi dịch vụ hỗ trợ.');
+  END IF;
+  SELECT * INTO v_sc FROM support_cases WHERE case_id = p_case_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Không tìm thấy vụ việc hỗ trợ.');
+  END IF;
+  IF NOT is_hub_allowed(v_sc.hub_id) THEN
+    RETURN _fn_deny_and_log('SUPPORT_COST_APPROVE', 'SUPPORT_CASE', p_case_id, 'Từ chối thao tác chéo Hub.');
+  END IF;
+
+  IF p_incurred_date IS NULL OR NOT isfinite(p_incurred_date) THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'INCURRED_DATE_REQUIRED',
+      'message', 'Vui lòng nhập ngày thực tế phát sinh chi phí.');
+  END IF;
+  IF p_incurred_date > (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'FUTURE_DATE_NOT_ALLOWED',
+      'message', 'Ngày phát sinh chi phí không được ở tương lai.');
+  END IF;
+  IF v_evidence_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'EVIDENCE_REQUIRED',
+      'message', 'Vui lòng chọn chứng từ của vụ việc hỗ trợ.');
+  END IF;
+
+  PERFORM 1 FROM evidences e
+  WHERE e.evidence_id = v_evidence_id
+    AND e.person_id = v_sc.person_id
+    AND (e.object_ref_id = p_case_id OR e.evidence_id = v_sc.evidence_id)
+    AND e.allowed_use IN ('SUPPORT_ONLY', 'RESTRICTED')
+    AND (v_role = 'ACT-12' OR (e.allowed_use <> 'RESTRICTED' AND e.classification IS DISTINCT FROM 'RESTRICTED'))
+    AND e.verification_status NOT IN ('EXPIRED', 'REVOKED')
+  FOR SHARE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'INVALID_SUPPORT_EVIDENCE',
+      'message', 'Chứng từ không hợp lệ hoặc không thuộc vụ việc hỗ trợ.');
+  END IF;
+
+  v_period := to_char(p_incurred_date, '"Q"Q/YYYY');
+  v_amt := COALESCE(p_amount, NULLIF(v_sc.service_purchase_amount, 0), v_sc.service_cost_vnd);
+  IF COALESCE(v_amt, 0) <= 0 THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Số tiền đề nghị chi dịch vụ hỗ trợ phải lớn hơn 0.');
+  END IF;
+
+  IF v_amt > 5000000 AND v_role <> 'ACT-12' THEN
+    RETURN _fn_deny_and_log('SUPPORT_COST_APPROVE', 'SUPPORT_CASE', p_case_id,
+      'Khoản chi vượt hạn mức 5.000.000 đ — theo A08-1 bắt buộc Trưởng dự án (ACT-12) duyệt.');
+  END IF;
+
+  v_voucher := 'PBC-' || v_role || '-' || substring(replace(gen_random_uuid()::text, '-', '') from 1 for 5);
+
+  INSERT INTO approvals (approval_id, object_type, object_id, requested_by, approval_status, approval_purpose, completed_at)
+  VALUES (v_app_id, 'SUPPORT_SERVICE_COST', p_case_id, COALESCE(v_sc.recorded_by, 'usr-ons-01'), 'APPROVED', 'Duyệt chi hỗ trợ ' || v_voucher, NOW());
+
+  UPDATE support_cases
+     SET service_purchase_amount = v_amt, service_cost_vnd = v_amt,
+         service_purchase_status = 'APPROVED', service_approval_voucher = v_voucher, updated_at = NOW()
+   WHERE case_id = p_case_id;
+
+  INSERT INTO cost_records (
+    cost_id, hub_id, category, amount, description, incurred_date, approved_by,
+    case_id, voucher_code, borne_by, evidence_id, approval_id, period_code
+  ) VALUES (
+    v_cost_id, v_sc.hub_id, 'WORKER_SUPPORT', v_amt,
+    'Chi dịch vụ hỗ trợ vụ việc ' || COALESCE(v_sc.code, p_case_id) || ': ' || v_sc.summary,
+    p_incurred_date, v_user_id, p_case_id, v_voucher, 'NEVANTA', v_evidence_id, v_app_id, v_period
+  );
+
+  INSERT INTO case_events (case_event_id, case_id, actor_id, event_type, old_status, new_status, event_note)
+  VALUES (_fn_gen_id('CEV'), p_case_id, v_user_id, 'COST_APPROVED', v_sc.status, v_sc.status,
+    'Duyệt chi ' || v_amt || ' đ (Phiếu ' || v_voucher || ') -> hạch toán ' || v_cost_id);
+
+  PERFORM _fn_append_audit('HUMAN', v_user_id, v_role, 'SUPPORT_COST_APPROVED', 'SUPPORT_CASE', p_case_id, 'ALLOW',
+    'Duyệt chi hỗ trợ ' || v_amt || ' đ (' || v_voucher || ') hạch toán NEVANTA.');
+
+  RETURN jsonb_build_object('ok', true, 'case_id', p_case_id, 'voucher_code', v_voucher, 'cost_id', v_cost_id,
+    'period_code', v_period);
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'PERIOD_LOCKED' THEN
+    RAISE;
+  END IF;
+  -- The exception rolls back the approval, case update and cost together.
+  RETURN jsonb_build_object('ok', false, 'error_code', 'PERIOD_LOCKED', 'period_code', v_period,
+    'message', format('Kỳ %s đã khóa. Chuyển khoản chi sang luồng điều chỉnh bản chốt kỳ.', v_period));
+END;
+$$;
+REVOKE ALL ON FUNCTION public.rpc_approve_support_service_cost(TEXT, DATE, TEXT, BIGINT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.rpc_approve_support_service_cost(TEXT, DATE, TEXT, BIGINT) TO authenticated;
+
+CREATE OR REPLACE FUNCTION rpc_allocate_costs(
+  p_cost_id     TEXT,
+  p_period_code TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions, pg_temp
+AS $$
+DECLARE
+  v_role      TEXT := auth_nevanta_role();
+  v_user_id   TEXT := auth_nevanta_user_id();
+  v_cost      cost_records%ROWTYPE;
+  v_rule_id   TEXT;
+  v_start_cnt INTEGER;
+  v_ret_cnt   INTEGER;
+  v_plc       RECORD;
+  v_alloc_ids TEXT[] := ARRAY[]::TEXT[];
+  v_aid       TEXT;
+  v_period    TEXT := NULLIF(btrim(p_period_code), '');
+BEGIN
+  IF v_role NOT IN ('ACT-01', 'ACT-10', 'ACT-12', 'ACT-15') THEN
+    RETURN _fn_deny_and_log('COST_ALLOCATE', 'COST_RECORD', p_cost_id, 'Không có quyền phân bổ chi phí.');
+  END IF;
+  IF v_period IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'PERIOD_REQUIRED',
+      'message', 'Vui lòng nhập mã kỳ phân bổ.');
+  END IF;
+  SELECT * INTO v_cost FROM cost_records WHERE cost_id = p_cost_id;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Không tìm thấy khoản chi phí.');
+  END IF;
+  IF v_cost.evidence_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Chi phí thiếu chứng từ (evidence_id) không được đưa vào phân bổ kỳ.');
+  END IF;
+
+  SELECT cost_rule_id INTO v_rule_id
+    FROM cost_allocation_rules
+   WHERE status = 'ACTIVE' AND (hub_id IS NULL OR hub_id = v_cost.hub_id)
+   ORDER BY effective_from DESC LIMIT 1;
+  IF v_rule_id IS NULL THEN
+    v_rule_id := 'CAR-DEFAULT-V1';
+    INSERT INTO cost_allocation_rules (cost_rule_id, hub_id, effective_from, status)
+    VALUES (v_rule_id, NULL, TIMESTAMPTZ '2027-01-01 00:00:00+00', 'ACTIVE')
+    ON CONFLICT DO NOTHING;
+  END IF;
+
+  SELECT COUNT(*) INTO v_start_cnt FROM placements WHERE hub_id = v_cost.hub_id AND (v_cost.customer_id IS NULL OR customer_id = v_cost.customer_id);
+  SELECT COUNT(DISTINCT person_id) INTO v_ret_cnt FROM checkpoints WHERE hub_id = v_cost.hub_id AND (v_cost.customer_id IS NULL OR customer_id = v_cost.customer_id) AND k03a_status = 'ACHIEVED';
+
+  IF v_start_cnt = 0 THEN
+    RETURN jsonb_build_object(
+      'ok', false,
+      'error_code', 'ZERO_DENOMINATOR',
+      'message', 'Không có lượt nhận việc (START = 0) để phân bổ chi phí.',
+      'start_denominator', 0,
+      'retention_denominator', v_ret_cnt
+    );
+  END IF;
+
+  DELETE FROM cost_allocations WHERE cost_id = p_cost_id;
+
+  FOR v_plc IN
+    SELECT placement_id, customer_id, hub_id FROM placements
+     WHERE hub_id = v_cost.hub_id AND (v_cost.customer_id IS NULL OR customer_id = v_cost.customer_id)
+  LOOP
+    v_aid := _fn_gen_id('CAL');
+    INSERT INTO cost_allocations (cost_allocation_id, cost_id, cost_rule_id, customer_id, hub_id, placement_id, allocated_amount, denominator_type, denominator_value, period_code)
+    VALUES (v_aid, p_cost_id, v_rule_id, v_plc.customer_id, v_plc.hub_id, v_plc.placement_id, ROUND(v_cost.amount::numeric / v_start_cnt, 2), 'START', v_start_cnt, v_period);
+    v_alloc_ids := v_alloc_ids || v_aid;
+
+    v_aid := _fn_gen_id('CAL');
+    INSERT INTO cost_allocations (cost_allocation_id, cost_id, cost_rule_id, customer_id, hub_id, placement_id, allocated_amount, denominator_type, denominator_value, period_code)
+    VALUES (
+      v_aid, p_cost_id, v_rule_id, v_plc.customer_id, v_plc.hub_id, v_plc.placement_id,
+      CASE WHEN v_ret_cnt > 0 THEN ROUND(v_cost.amount::numeric / v_ret_cnt, 2) ELSE 0 END,
+      'RETENTION', v_ret_cnt, v_period
+    );
+    v_alloc_ids := v_alloc_ids || v_aid;
+  END LOOP;
+
+  PERFORM _fn_append_audit('HUMAN', v_user_id, v_role, 'COST_ALLOCATED', 'COST_RECORD', p_cost_id, 'ALLOW',
+    'Phân bổ chi phí ' || p_cost_id || ' theo START (' || v_start_cnt || ') & RETENTION (' || v_ret_cnt || ').');
+
+  RETURN jsonb_build_object('ok', true, 'allocation_ids', to_jsonb(v_alloc_ids), 'start_denominator', v_start_cnt, 'retention_denominator', v_ret_cnt);
 END;
 $$;
 

@@ -178,11 +178,69 @@ class Review(unittest.TestCase):
     def test_support_approval_is_atomic_in_locked_period(self):
         with disposable(self.hardened) as db:
             before = self.support_counts(db)
+            if self.original:
+                result = execute(db, "BEGIN;\n" + actor_call(
+                    "public.rpc_approve_support_service_cost('CASE-01',10000)"
+                ) + "COMMIT;")
+                clear_rejection(self, result, "PERIOD_LOCKED")
+            else:
+                sql(db, LOCK_SNAPSHOT.format("Q4/2024", "LOCKED"))
+                result = self.approve_support(db, "DATE '2024-12-31'", "'EV-SUP-01'")
+                self.assertEqual(result["error_code"], "PERIOD_LOCKED")
+                self.assertIn("Q4/2024", result["message"])
+            self.assertEqual(self.support_counts(db), before)
+
+    def approve_support(self, db, incurred_on, evidence_id):
+        return json.loads(sql(db, "BEGIN;\n" + actor_call(
+            f"public.rpc_approve_support_service_cost('CASE-01',{incurred_on},{evidence_id},10000)"
+        ) + "COMMIT;"))
+
+    def test_support_cost_uses_actual_date_and_selected_evidence(self):
+        for actual_date, period in (("2024-12-31", "Q4/2024"), ("2025-01-01", "Q1/2025")):
+            with self.subTest(actual_date=actual_date), disposable(self.hardened) as db:
+                sql(db, """
+                    INSERT INTO evidences
+                      (evidence_id,person_id,object_ref_id,category,title,allowed_use,verification_status,uploaded_by)
+                    VALUES ('EV-COST-REVIEW','PER-01','CASE-01','SUPPORT_COMPLAINT',
+                            'Synthetic cost document','SUPPORT_ONLY','VERIFIED','usr-ons-01');
+                """)
+                result = self.approve_support(db, f"DATE '{actual_date}'", "'EV-COST-REVIEW'")
+                self.assertTrue(result["ok"])
+                self.assertEqual(result["period_code"], period)
+                row = sql(db, "SELECT incurred_date,period_code,evidence_id FROM cost_records WHERE case_id='CASE-01';")
+                self.assertEqual(row, f"{actual_date}|{period}|EV-COST-REVIEW")
+
+    def test_support_cost_requires_past_or_current_date_and_case_evidence(self):
+        with disposable(self.hardened) as db:
+            before = self.support_counts(db)
+            for day, evidence, code in (
+                ("NULL", "'EV-SUP-01'", "INCURRED_DATE_REQUIRED"),
+                ("((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 1)", "'EV-SUP-01'", "FUTURE_DATE_NOT_ALLOWED"),
+                ("DATE '2024-12-31'", "NULL", "EVIDENCE_REQUIRED"),
+                ("DATE '2024-12-31'", "' '", "EVIDENCE_REQUIRED"),
+                ("DATE '2024-12-31'", "'NOT-FOUND'", "INVALID_SUPPORT_EVIDENCE"),
+                ("DATE '2024-12-31'", "'EV-D1-01'", "INVALID_SUPPORT_EVIDENCE"),
+            ):
+                with self.subTest(code=code, evidence=evidence):
+                    self.assertEqual(self.approve_support(db, day, evidence)["error_code"], code)
+                    self.assertEqual(self.support_counts(db), before)
             result = execute(db, "BEGIN;\n" + actor_call(
                 "public.rpc_approve_support_service_cost('CASE-01',10000)"
-            ) + "COMMIT;")
-            clear_rejection(self, result, "PERIOD_LOCKED")
-            self.assertEqual(self.support_counts(db), before)
+            ) + "ROLLBACK;")
+            clear_rejection(self, result, "42883")
+
+    def test_explicit_period_is_required_for_other_cost_writes(self):
+        self.assertEqual(sql(self.hardened, """
+            SELECT column_default FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='cost_records' AND column_name='period_code';
+        """), "")
+        for call in (
+            "public.rpc_record_cost('HUB-DHP','KH-01','OTHER','Review',10000,'NEVANTA','EV-D1-01')",
+            "public.rpc_allocate_costs('COST-01')",
+        ):
+            with self.subTest(call=call):
+                result = json.loads(sql(self.hardened, "BEGIN;\n" + actor_call(call) + "ROLLBACK;"))
+                self.assertEqual(result["error_code"], "PERIOD_REQUIRED")
 
     def support_counts(self, db):
         return sql(db, """
@@ -354,6 +412,13 @@ class Review(unittest.TestCase):
             self.assertEqual(sql(db, f"SELECT entitlement_key FROM charges WHERE charge_id='{charge_id}';"),
                              "PLACEMENT:PLC-REVIEW:START_FEE:D1")
             self.assertEqual(sql(db, "SELECT to_regclass('public.uq_placements_origin_application');"), "")
+            self.assertEqual(sql(db, """
+                SELECT to_regprocedure('public.rpc_approve_support_service_cost(text,date,text,bigint)') IS NULL,
+                       has_function_privilege('authenticated','public.rpc_approve_support_service_cost(text,bigint)','EXECUTE'),
+                       has_function_privilege('anon','public.rpc_approve_support_service_cost(text,bigint)','EXECUTE'),
+                       (SELECT column_default FROM information_schema.columns
+                        WHERE table_schema='public' AND table_name='cost_records' AND column_name='period_code');
+            """), "t|t|f|'Q1/2027'::text")
 
     def test_rollback_refuses_new_conflicts_atomically(self):
         with disposable(self.hardened) as db:
@@ -377,6 +442,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--original", action="store_true", help="Run the new tests against the reviewed 2ddaab9 SQL")
     options = parser.parse_args()
+    Review.original = options.original
     assert sql("template1", "SELECT inet_server_addr() = '127.0.0.1'::inet;") == "t"
     Review.migration = git("show", f"{ORIGINAL}:{MIGRATION}") if options.original else (ROOT / MIGRATION).read_text(encoding="utf-8")
 
