@@ -21,3 +21,22 @@ sql_paths = ["./seed.sql"]
 [studio]
 enabled = true
 port = 54323
+
+# Local Auth / Send Email Hook & MFA notes (Password Recovery v2 + Resend Free pilot):
+# Verified local GoTrue v2.199.0 defaults currently have:
+#   - GOTRUE_MFA_TOTP_ENROLL_ENABLED=false
+#   - GOTRUE_MFA_TOTP_VERIFY_ENABLED=false
+#   - 0 GOTRUE_HOOK_* env vars configured (native /auth/v1/recover is not intercepted locally).
+#
+# To test TOTP MFA recovery locally, enable `[auth.mfa.totp]`:
+#   [auth.mfa.totp]
+#   enroll_enabled = true
+#   verify_enabled = true
+#
+# Configure `[auth.hook.send_email]` only after setting SEND_EMAIL_HOOK_SECRET locally
+# and verifying the local `send-email-hook` Edge Function endpoint:
+#   [auth.hook.send_email]
+#   enabled = true
+#   uri = "http://host.docker.internal:54321/functions/v1/send-email-hook"
+#   secrets = "env(SEND_EMAIL_HOOK_SECRET)"
+
