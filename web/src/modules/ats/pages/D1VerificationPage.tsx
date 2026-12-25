@@ -1,9 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { XCircle, FileCheck, ShieldCheck, Layers } from 'lucide-react';
-import { useNevantaStore } from '../../store/useNevantaStore';
-import { PageHeader } from '../../components/layout';
-import { resolveUserName } from '../../utils/displayNames';
-import type { OnBehalfOfMeta } from '../../types/domain';
+import { useNevantaStore } from '../../../store/useNevantaStore';
+import { PageHeader } from '../../../components/layout';
+import { resolveUserName } from '../../../utils/displayNames';
+import type { OnBehalfOfMeta } from '../../../types/domain';
 import {
   Card,
   CardHeader,
@@ -22,7 +22,7 @@ import {
   HighlightMetricBar,
   ToastBanner,
   type ToastMessage,
-} from '../../components/ui';
+} from '../../../components/ui';
 
 const TERMINAL_BLOCKED = ['REJECTED', 'WITHDRAWN', 'OFFER_EXPIRED', 'NO_SHOW', 'MERGED'];
 

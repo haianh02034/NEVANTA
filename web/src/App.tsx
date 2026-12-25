@@ -18,7 +18,10 @@ const OpsOverviewPage = React.lazy(() =>
 
 type PageModule = { default?: React.ComponentType };
 
-const pageLoaders = import.meta.glob<PageModule>('./pages/**/*.tsx');
+const pageLoaders = {
+  ...import.meta.glob<PageModule>('./pages/**/*.tsx'),
+  ...import.meta.glob<PageModule>('./modules/*/pages/*.tsx'),
+};
 const lazyPageCache = new Map<string, React.LazyExoticComponent<React.ComponentType>>();
 
 const RouteLoadingFallback: React.FC = () => (
@@ -190,7 +193,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/ats/intake"
                 element={resolvePage(
-                  './pages/ats/IntakePage.tsx',
+                  './modules/ats/pages/IntakePage.tsx',
                   {
                     title: 'Tiếp nhận, Trùng & Gộp/Tách hồ sơ (UC-06)',
                     subtitle: 'Định danh ứng viên, kiểm tra trùng hash CCCD/SĐT và duyệt gộp/tách.',
@@ -202,7 +205,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/ats/pipeline"
                 element={resolvePage(
-                  './pages/ats/PipelinePage.tsx',
+                  './modules/ats/pages/PipelinePage.tsx',
                   {
                     title: 'Pipeline Sàng lọc, Phỏng vấn, Offer & Chuyển JD (UC-07, UC-08)',
                     subtitle: 'Theo dõi trạng thái ứng tuyển và chuyển đổi phiên bản JD giữ nguyên lịch sử cũ.',
@@ -214,7 +217,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/ats/d1"
                 element={resolvePage(
-                  './pages/ats/D1VerificationPage.tsx',
+                  './modules/ats/pages/D1VerificationPage.tsx',
                   {
                     title: 'Đề nghị & Xác nhận D1 Maker-Checker (UC-09)',
                     subtitle: 'Onsite nhập hộ 4 trường on_behalf_of và Điều phối Hub kiểm tra chéo (A01-5).',

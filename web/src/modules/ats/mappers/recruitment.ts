@@ -1,5 +1,5 @@
-import type { Application, ApplicationStatus, ApplicationStatusHistoryItem, ApplicationSubmission, ConsentRecord, D1Proposal, DuplicateCandidate, Hub, InterviewAppointment, Locale, OnBehalfOfMeta, Person, PersonMergeHistory } from '../../types/domain';
-import { type DbRow, str, optStr, num, bool, strArr, obj, dateSlice } from './shared';
+import type { Application, ApplicationStatus, ApplicationStatusHistoryItem, ApplicationSubmission, ConsentRecord, D1Proposal, DuplicateCandidate, Hub, InterviewAppointment, Locale, OnBehalfOfMeta, Person, PersonMergeHistory } from '../../../types/domain';
+import { type DbRow, str, optStr, num, bool, strArr, obj, dateSlice } from '../../../lib/mappers/shared';
 
 export function mapPerson(r: DbRow): Person {
   const dob = optStr(r.date_of_birth);

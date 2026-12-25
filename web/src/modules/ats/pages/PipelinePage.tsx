@@ -7,10 +7,10 @@ import {
   ShieldAlert,
   CalendarClock,
 } from 'lucide-react';
-import { useNevantaStore } from '../../store/useNevantaStore';
-import { PageHeader } from '../../components/layout';
-import { resolveUserName } from '../../utils/displayNames';
-import type { ApplicationStatus } from '../../types/domain';
+import { useNevantaStore } from '../../../store/useNevantaStore';
+import { PageHeader } from '../../../components/layout';
+import { resolveUserName } from '../../../utils/displayNames';
+import type { ApplicationStatus } from '../../../types/domain';
 import {
   Card,
   CardHeader,
@@ -31,7 +31,7 @@ import {
   ToastBanner,
   type ToastMessage,
   type StepItem,
-} from '../../components/ui';
+} from '../../../components/ui';
 
 const TERMINAL_STATUSES: ApplicationStatus[] = [
   'REJECTED',

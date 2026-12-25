@@ -1,6 +1,6 @@
 export * from '../modules/crm';
 export * from './mappers/publication';
-export * from './mappers/recruitment';
+export * from '../modules/ats';
 export * from './mappers/partner';
 export * from './mappers/quality';
 export * from './mappers/ops';
