@@ -1,5 +1,5 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Briefcase,
   AlertCircle,
@@ -15,8 +15,18 @@ import {
 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
 import { canAccessRoute, canRoleReadTable } from '../../lib/rbac';
+import {
+  FALLBACK_LABEL_VI,
+  INITIAL_DASHBOARD_KPI_STATE,
+  loadDashboardKpiState,
+  shouldShowFallbackNumbers,
+  type DashboardKpiState,
+} from '../../lib/dashboardKpiState';
 import { PageHeader } from './PageHeader';
-import { KpiCard, Card, CardHeader, CardBody, L3StatusPill, StatusPill, Button } from '../ui';
+import { KpiCard, Card, CardHeader, CardBody, L3StatusPill, StatusPill, Button, Callout } from '../ui';
+import { MyWorkPanel } from '../ui/MyWorkPanel';
+import { SlaDashboardPanel, SlaHubItem } from '../ui/SlaDashboardPanel';
+import type { MyWorkTask } from '../../lib/myWorkQueue';
 
 function cleanExceptionMessage(raw: string): string {
   return raw
@@ -29,7 +39,9 @@ function cleanExceptionMessage(raw: string): string {
 }
 
 export const OpsOverviewPage: React.FC = () => {
+  const navigate = useNavigate();
   const {
+    isAuthenticated,
     currentRole,
     isHubVisible,
     requisitions,
@@ -85,6 +97,51 @@ export const OpsOverviewPage: React.FC = () => {
   const achievedD30 = matureD30.filter((c) => c.k03aStatus === 'ACHIEVED').length;
 
   const roleId = currentRole.roleId;
+  const scopedHubId =
+    currentRole.hubScope.length === 1 && currentRole.hubScope[0] !== 'ALL'
+      ? currentRole.hubScope[0]
+      : null;
+
+  const [kpiState, setKpiState] = useState<DashboardKpiState>(INITIAL_DASHBOARD_KPI_STATE);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setKpiState(INITIAL_DASHBOARD_KPI_STATE);
+      return;
+    }
+    let active = true;
+    setKpiState({
+      status: 'loading',
+      metrics: null,
+      source: null,
+      asOf: null,
+      scopeHub: scopedHubId,
+      message: null,
+    });
+    void loadDashboardKpiState({
+      hubId: scopedHubId,
+      isCurrent: () => active,
+    }).then((next) => {
+      if (active && next) {
+        setKpiState(next);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, roleId, scopedHubId]);
+
+  const isKpiDenied = kpiState.status === 'denied';
+  const isKpiFallback = shouldShowFallbackNumbers(kpiState);
+  const serverKpi = kpiState.status === 'rpc' ? kpiState.metrics : null;
+  const openReqsCount = serverKpi?.activeRequisitions ?? openReqs.length;
+  const pendingD1Count = serverKpi?.pendingD1 ?? pendingD1.length;
+  const totalPlacementsCount = serverKpi?.totalPlacements ?? visiblePlacements.length;
+  const kpiAsOfLabel = kpiState.asOf
+    ? new Date(kpiState.asOf).toLocaleString('vi-VN')
+    : '—';
+  const fallbackSuffix = isKpiFallback ? ` (${FALLBACK_LABEL_VI})` : '';
+
   const canSeeCustomers = canAccessRoute('/crm/customers', roleId);
   const canSeeJds = canAccessRoute('/crm/jds', roleId);
   const canSeeIntake = canAccessRoute('/ats/intake', roleId);
@@ -179,11 +236,11 @@ export const OpsOverviewPage: React.FC = () => {
       >
         <KpiCard
           label="Khách hàng & Đơn tuyển mở"
-          value={`${visibleCustomers.length} / ${openReqs.length}`}
+          value={`${visibleCustomers.length} / ${openReqsCount}`}
           unit="KH / đơn"
           variant="hero"
           icon={<Building2 className="w-4 h-4" />}
-          sublabel="Trong phạm vi Hub được cấp"
+          sublabel={`Trong phạm vi Hub được cấp${fallbackSuffix}`}
         />
       </Link>
     );
@@ -196,11 +253,11 @@ export const OpsOverviewPage: React.FC = () => {
       >
         <KpiCard
           label="Đơn tuyển mở & JD chờ duyệt"
-          value={`${openReqs.length} / ${pendingJds.length}`}
+          value={`${openReqsCount} / ${pendingJds.length}`}
           unit="đơn / JD"
           variant="hero"
           icon={<Building2 className="w-4 h-4" />}
-          sublabel="Tin tuyển dụng trong phạm vi phụ trách"
+          sublabel={`Tin tuyển dụng trong phạm vi phụ trách${fallbackSuffix}`}
         />
       </Link>
     );
@@ -215,11 +272,11 @@ export const OpsOverviewPage: React.FC = () => {
       >
         <KpiCard
           label="Chờ duyệt D1 & Tranh chấp"
-          value={`${pendingD1.length} / ${openDisputes.length}`}
+          value={`${pendingD1Count} / ${openDisputes.length}`}
           unit="D1 / DSP"
-          variant={pendingD1.length + openDisputes.length > 0 ? 'warning' : 'neutral'}
+          variant={pendingD1Count + openDisputes.length > 0 ? 'warning' : 'neutral'}
           icon={<AlertCircle className="w-4 h-4" />}
-          sublabel="Đề nghị D1 & Tranh chấp VMS đang mở"
+          sublabel={`Đề nghị D1 & Tranh chấp VMS đang mở${fallbackSuffix}`}
         />
       </Link>
     );
@@ -232,11 +289,11 @@ export const OpsOverviewPage: React.FC = () => {
       >
         <KpiCard
           label="Đề nghị đi làm D1 chờ duyệt"
-          value={pendingD1.length}
+          value={pendingD1Count}
           unit="hồ sơ"
-          variant={pendingD1.length > 0 ? 'warning' : 'neutral'}
+          variant={pendingD1Count > 0 ? 'warning' : 'neutral'}
           icon={<AlertCircle className="w-4 h-4" />}
-          sublabel="Kiểm tra chéo xác nhận ngày đầu đi làm"
+          sublabel={`Kiểm tra chéo xác nhận ngày đầu đi làm${fallbackSuffix}`}
         />
       </Link>
     );
@@ -253,7 +310,7 @@ export const OpsOverviewPage: React.FC = () => {
           unit="hồ sơ"
           variant={openDisputes.length > 0 ? 'warning' : 'neutral'}
           icon={<AlertCircle className="w-4 h-4" />}
-          sublabel="Đối soát quyền hưởng phí đối tác cung ứng"
+          sublabel={`Đối soát quyền hưởng phí đối tác cung ứng${fallbackSuffix}`}
         />
       </Link>
     );
@@ -272,7 +329,7 @@ export const OpsOverviewPage: React.FC = () => {
           unit="đạt"
           variant="neutral"
           icon={<CheckCircle2 className="w-4 h-4" />}
-          sublabel={`${visiblePlacements.length} lượt nhận việc đang theo dõi`}
+          sublabel={`${totalPlacementsCount} lượt nhận việc đang theo dõi${fallbackSuffix}`}
         />
       </Link>
     );
@@ -295,7 +352,7 @@ export const OpsOverviewPage: React.FC = () => {
           unit="khoản"
           variant={pendingCharges.length > 0 ? 'warning' : 'neutral'}
           icon={<Receipt className="w-4 h-4" />}
-          sublabel="Nháp, Tạm giữ & Chờ kiểm tra chứng từ"
+          sublabel={`Nháp, Tạm giữ & Chờ kiểm tra chứng từ${fallbackSuffix}`}
         />
       </Link>
     );
@@ -370,6 +427,37 @@ export const OpsOverviewPage: React.FC = () => {
   );
 
   const visibleHubs = hubs.filter((h) => isHubVisible(h.hubId));
+  const myWorkTasks: MyWorkTask[] = actionQueue.map((item) => ({
+    id: item.id,
+    title: `${item.type}: ${item.title}`,
+    route: item.to,
+    priority:
+      item.status === 'ON_HOLD' || item.status === 'PENDING_VERIFICATION'
+        ? 'HIGH'
+        : 'MEDIUM',
+    dueDate: null,
+    completed: false,
+  }));
+  const slaItems: SlaHubItem[] = [
+    ...pendingD1.map((p) => ({
+      id: `d1-${p.proposalId}`,
+      hubCode: p.hubId,
+      dueDate: null,
+      completed: false,
+    })),
+    ...openDisputes.map((d) => ({
+      id: `dsp-${d.disputeId}`,
+      hubCode: d.hubId,
+      dueDate: null,
+      completed: false,
+    })),
+    ...matureD30.map((c) => ({
+      id: `d30-${c.checkpointId}`,
+      hubCode: c.hubId,
+      dueDate: null,
+      completed: c.k03aStatus === 'ACHIEVED',
+    })),
+  ];
   const scopeLabel = currentRole.hubScope.includes('ALL')
     ? 'Toàn hệ thống'
     : currentRole.hubScope.join(', ');
@@ -409,8 +497,39 @@ export const OpsOverviewPage: React.FC = () => {
         }
       />
 
+      {/* KPI Source Notice / Fail-Closed Permission Guard */}
+      {isKpiDenied && (
+        <Callout
+          tone="danger"
+          title="Không đủ quyền xem chỉ số KPI vận hành (Fail-Closed)"
+        >
+          {kpiState.message} Hệ thống không hiển thị số liệu tạm tính khi bị từ chối quyền.
+          {' '}
+          <span className="tabular-nums text-xs opacity-80">(Kiểm tra lúc {kpiAsOfLabel})</span>
+        </Callout>
+      )}
+      {isKpiFallback && (
+        <Callout
+          tone="warning"
+          title={`Không thể tải KPI từ máy chủ — ${FALLBACK_LABEL_VI}`}
+        >
+          {kpiState.message} Các thẻ chỉ số bên dưới đang dùng số đếm từ bộ nhớ phiên ({FALLBACK_LABEL_VI}).
+          {' '}
+          <span className="tabular-nums text-xs opacity-80">(Cập nhật lúc {kpiAsOfLabel})</span>
+        </Callout>
+      )}
+      {kpiState.status === 'rpc' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-xs text-[#475569]">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <StatusPill label="Nguồn: Máy chủ (RPC)" tone="success" />
+            <span>Phạm vi: {kpiState.scopeHub}</span>
+          </span>
+          <span className="tabular-nums">Cập nhật lúc {kpiAsOfLabel}</span>
+        </div>
+      )}
+
       {/* Row 1: Role-Filtered Operational KPIs */}
-      {kpiCards.length > 0 && (
+      {!isKpiDenied && kpiCards.length > 0 && (
         <div
           className={`grid grid-cols-1 sm:grid-cols-2 ${
             kpiCards.length >= 4
@@ -425,7 +544,7 @@ export const OpsOverviewPage: React.FC = () => {
       )}
 
       {/* Row 2: Role-Filtered Governance & Integration Signals */}
-      {signalCards.length > 0 && (
+      {!isKpiDenied && signalCards.length > 0 && (
         <div
           className={`grid grid-cols-1 ${
             signalCards.length >= 3
@@ -539,6 +658,13 @@ export const OpsOverviewPage: React.FC = () => {
           )}
         </Card>
       </div>
+
+      {/* P1 Task Center & P2 SLA Dashboard */}
+      <MyWorkPanel
+        tasks={myWorkTasks}
+        onNavigate={(route) => navigate(route)}
+      />
+      <SlaDashboardPanel items={slaItems} />
     </div>
   );
 };

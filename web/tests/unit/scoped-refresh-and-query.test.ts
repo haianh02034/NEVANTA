@@ -1,5 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
-import { MODULE_TABLES, refreshModuleTables } from '../../src/store/scopedRefresh';
+import {
+  MODULE_TABLES,
+  PARENT_CHILD_TABLE_PAIRS,
+  expandTablesWithChildren,
+  refreshModuleTables,
+} from '../../src/store/scopedRefresh';
 import { selectFilteredPage } from '../../src/core/api/queryHelpers';
 
 // Mock supabase client for selectFilteredPage tests
@@ -21,15 +26,73 @@ vi.mock('../../src/lib/supabase', () => ({
 
 describe('PLAN-PER-02 & PLAN-PER-05: Scoped Table Refresh and Server-Side Query Helpers', () => {
   describe('MODULE_TABLES definition', () => {
-    it('contains exactly 10 modules with 3 to 12 tables each', () => {
+    it('contains exactly 10 modules with 3 to 14 tables each', () => {
       const moduleKeys = Object.keys(MODULE_TABLES);
       expect(moduleKeys).toHaveLength(10);
       for (const key of moduleKeys) {
         const tables = MODULE_TABLES[key];
         expect(Array.isArray(tables)).toBe(true);
         expect(tables.length).toBeGreaterThanOrEqual(3);
-        expect(tables.length).toBeLessThanOrEqual(12);
+        expect(tables.length).toBeLessThanOrEqual(14);
       }
+    });
+
+    it('covers all 78 unique tables loaded by refreshAll()', () => {
+      const allUnique = new Set(Object.values(MODULE_TABLES).flat());
+      expect(allUnique.size).toBe(78);
+
+      const previouslyMissing = [
+        'hubs',
+        'skills_catalog',
+        'kpi_targets',
+        'publication_events',
+        'persons',
+        'consents',
+        'person_merge_history',
+        'd1_proposals',
+        'partner_capabilities',
+        'evidences',
+        'passport_skills',
+        'job_fit_result_items',
+        'checkpoint_observations',
+        'checkpoint_conclusions',
+        'tasks',
+        'support_cases',
+        'case_events',
+        'approvals',
+        'data_requests',
+        'exception_queue',
+        'integration_batches',
+        'integration_batch_lines',
+      ];
+      for (const table of previouslyMissing) {
+        expect(allUnique.has(table), `Missing table: ${table}`).toBe(true);
+      }
+    });
+
+    it('co-locates all 4 parent-child table pairs and expands them cleanly', () => {
+      const entries = Object.entries(PARENT_CHILD_TABLE_PAIRS);
+      expect(entries).toHaveLength(4);
+      for (const [parent, child] of entries) {
+        const containingModules = Object.entries(MODULE_TABLES).filter(([, tables]) =>
+          tables.includes(parent)
+        );
+        expect(containingModules.length).toBeGreaterThan(0);
+        for (const [moduleId, tables] of containingModules) {
+          expect(
+            tables.includes(child),
+            `Module ${moduleId} contains parent ${parent} without child ${child}`
+          ).toBe(true);
+        }
+      }
+
+      const expanded = expandTablesWithChildren(['worker_passports', 'period_snapshots', 'snapshot_lines']);
+      expect(expanded).toEqual([
+        'worker_passports',
+        'passport_skills',
+        'period_snapshots',
+        'snapshot_lines',
+      ]);
     });
   });
 
