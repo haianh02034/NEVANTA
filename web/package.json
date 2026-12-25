@@ -11,7 +11,8 @@
     "test:integration": "vitest run tests/integration",
     "test:e2e": "playwright test",
     "perf:budget": "node scripts/check-perf-budget.mjs",
-    "perf:images": "node scripts/optimize-images.mjs"
+    "perf:images": "node scripts/optimize-images.mjs",
+    "check:deps": "node scripts/check-module-deps.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

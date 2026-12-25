@@ -2,9 +2,9 @@ name: CI Security & Release Gates
 
 on:
   pull_request:
-    branches: [main, dev-deploy]
+    branches: [main, dev, dev-deploy]
   push:
-    branches: [main, dev-deploy]
+    branches: [main, dev, dev-deploy]
 
 permissions:
   contents: read
@@ -24,6 +24,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Check module dependencies & boundaries
+        run: npm run check:deps
       - run: npm run test:unit
       - run: npm run build
       - run: npm run perf:budget
@@ -64,3 +66,75 @@ jobs:
             p/typescript
             p/react
             p/owasp-top-ten
+
+  db-migration-check:
+    name: DB Migration Syntax & Order Check (PLAN-OPS-06)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # Matches verified local Docker runtime (`public.ecr.aws/supabase/postgres:17.12.0.002`, PG 17.12).
+        # Note: supabase/config.toml still declares `major_version = 15` — flagged for owner alignment.
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_local_only_password
+          POSTGRES_DB: nevanta_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d nevanta_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: ci_local_only_password
+      PGDATABASE: nevanta_ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-client
+      - name: Bootstrap Supabase-compatible roles, schemas, and extensions
+        run: |
+          # Note: Minimal compatibility shim for running supabase/migrations/*.sql
+          # on a clean postgres:17 container in CI (syntax & execution order check).
+          # Pre-installing pgcrypto in `extensions` satisfies extensions.* calls while
+          # allowing migration 0001's CREATE EXTENSION IF NOT EXISTS "pgcrypto" to no-op.
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+              CREATE ROLE anon NOLOGIN;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+              CREATE ROLE authenticated NOLOGIN;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+              CREATE ROLE service_role NOLOGIN;
+            END IF;
+          END $$;
+
+          CREATE SCHEMA IF NOT EXISTS extensions;
+          CREATE SCHEMA IF NOT EXISTS auth;
+
+          CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA extensions;
+          CREATE EXTENSION IF NOT EXISTS "btree_gist" WITH SCHEMA extensions;
+
+          CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid
+            LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
+          CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb
+            LANGUAGE sql STABLE AS $$ SELECT '{}'::jsonb $$;
+          SQL
+      - name: Apply supabase/migrations/*.sql sequentially
+        run: |
+          set -euo pipefail
+          for f in $(ls -1 supabase/migrations/*.sql | sort); do
+            echo "::group::Applying ${f}"
+            psql -v ON_ERROR_STOP=1 -f "${f}"
+            echo "::endgroup::"
+          done
+          echo "All migrations applied cleanly in sequential order."
