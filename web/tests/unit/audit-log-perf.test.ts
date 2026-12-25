@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeVirtualWindow } from '../../src/shared/components/VirtualList';
-import { AUDIT_PAGE_SIZE, paginateRows } from '../../src/pages/admin/AuditLogPage';
+import { AUDIT_PAGE_SIZE, paginateRows } from '../../src/modules/admin/pages/AuditLogPage';
 
 function makeSyntheticRows(count: number) {
   return Array.from({ length: count }, (_, idx) => ({

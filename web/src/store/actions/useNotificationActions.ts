@@ -1,6 +1,6 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react';
 import { supabase } from '../../lib/supabase';
-import { mapNotification } from '../../lib/mappers/admin';
+import { mapNotification } from '../../modules/admin';
 import type {
   NotificationItem,
   NotificationListQuery,

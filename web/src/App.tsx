@@ -95,7 +95,7 @@ const AppRoutes: React.FC = () => (
       element={
         <Suspense fallback={<RouteLoadingFallback />}>
           <PublicLayout>
-            {resolvePage('./pages/public/CareersPortalPage.tsx', {
+            {resolvePage('./modules/careers/pages/CareersPortalPage.tsx', {
               title: 'Cổng Tuyển dụng Công khai VI–EN (UC-05)',
               subtitle: 'Danh sách tin tuyển dụng đã xuất bản và biểu mẫu nộp hồ sơ trực tuyến chuẩn I18.',
               owner: '@portal-ui',
@@ -124,7 +124,7 @@ const AppRoutes: React.FC = () => (
                 />
               <Route
                 path="/notifications"
-                element={resolvePage('./pages/NotificationsPage.tsx', {
+                element={resolvePage('./modules/notification/pages/NotificationsPage.tsx', {
                   title: 'Trung tâm Thông báo',
                   subtitle: 'Cảnh báo SLA, nhắc mốc D7/D30/D60/D90 và thay đổi nghiệp vụ.',
                   owner: '@ops-ui',
@@ -179,7 +179,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/web-publications"
                 element={resolvePage(
-                  './pages/public/WebPublicationsPage.tsx',
+                  './modules/careers/pages/WebPublicationsPage.tsx',
                   {
                     title: 'Biên tập & Xuất bản Website VI–EN (UC-04)',
                     subtitle: 'Kiểm soát trường công khai allowed_fields, duyệt Pháp chế và Trưởng dự án.',
@@ -231,7 +231,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/vms/partners"
                 element={resolvePage(
-                  './pages/vms/PartnersPage.tsx',
+                  './modules/vms/pages/PartnersPage.tsx',
                   {
                     title: 'Đối tác Nguồn tuyển & Phân bổ chỉ tiêu (UC-10)',
                     subtitle: 'Quản lý đối tác DT-A/DT-B, điều khoản phí 500.000đ và phân bổ đơn tuyển.',
@@ -243,7 +243,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/vms/disputes"
                 element={resolvePage(
-                  './pages/vms/DisputesPage.tsx',
+                  './modules/vms/pages/DisputesPage.tsx',
                   {
                     title: 'Tranh chấp Nguồn N bên & Tạm dừng ON_HOLD (UC-11, UC-12)',
                     subtitle: 'Thẩm định tranh chấp SLA 5–7 ngày (ACT-03) và chuyển quyền phí nguồn.',
@@ -257,7 +257,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/passport"
                 element={resolvePage(
-                  './pages/passport/WorkerPassportPage.tsx',
+                  './modules/job-fit/pages/WorkerPassportPage.tsx',
                   {
                     title: 'Hộ chiếu Lao động & Cách ly Bằng chứng (UC-13)',
                     subtitle: 'Quản lý kỹ năng, bằng chứng JOB_FIT_ELIGIBLE và cô lập dữ liệu SUPPORT_ONLY.',
@@ -269,7 +269,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/job-fit"
                 element={resolvePage(
-                  './pages/passport/JobFitRubricPage.tsx',
+                  './modules/job-fit/pages/JobFitRubricPage.tsx',
                   {
                     title: 'Rubric 4 yếu tố 100đ, Job Fit Whitelist & Chất lượng (UC-14, UC-15, UC-28, UC-35)',
                     subtitle: 'Tách bạch 3 nhóm dữ liệu độc lập theo HC-04 và giải thích chi tiết từng tiêu chí.',
@@ -283,7 +283,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/employment/dx"
                 element={resolvePage(
-                  './pages/employment/CohortsDxPage.tsx',
+                  './modules/workforce/pages/CohortsDxPage.tsx',
                   {
                     title: 'Nhóm D1, Lịch mốc Dx & Chuyển nhà máy (UC-16)',
                     subtitle: 'Tính tự động Dx = D1 + (x − 1) và bảo toàn K03A khi chuyển site cùng khách (A05-3).',
@@ -295,7 +295,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/employment/k03"
                 element={resolvePage(
-                  './pages/employment/K03ReconciliationPage.tsx',
+                  './modules/workforce/pages/K03ReconciliationPage.tsx',
                   {
                     title: 'Đối soát hai phía K03A / K03B (UC-17)',
                     subtitle: 'Tự động khớp hai phía (A05-4) và đẩy sai lệch / tự khai I17 vào hàng chờ ngoại lệ.',
@@ -307,7 +307,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/employment/support"
                 element={resolvePage(
-                  './pages/employment/SupportCasesPage.tsx',
+                  './modules/workforce/pages/SupportCasesPage.tsx',
                   {
                     title: 'Vụ việc Hỗ trợ & Duyệt chi Dịch vụ (UC-18, UC-30)',
                     subtitle: 'Cô lập bằng chứng SUPPORT_ONLY và Anh Hữu tự duyệt chi kèm phiếu báo cáo (A08-1).',
@@ -321,7 +321,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/commercial/contracts"
                 element={resolvePage(
-                  './pages/commercial/ContractsPage.tsx',
+                  './modules/commercial/pages/ContractsPage.tsx',
                   {
                     title: 'Phụ lục Hợp đồng & Quy tắc Phí (UC-19)',
                     subtitle: 'Cấu hình Start 2.0M, Bonus D30 1.0M, bảo hành 15 ngày không chồng hiệu lực.',
@@ -333,7 +333,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/commercial/charges"
                 element={resolvePage(
-                  './pages/commercial/ChargesPage.tsx',
+                  './modules/commercial/pages/ChargesPage.tsx',
                   {
                     title: 'Đề nghị Phí, Hóa đơn & Chống trùng entitlement_key (UC-20)',
                     subtitle: 'Tách biệt RECEIVABLE_CUSTOMER (INVOICED) vs PAYABLE_PARTNER (PAYMENT_ORDERED).',
@@ -345,7 +345,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/commercial/costs"
                 element={resolvePage(
-                  './pages/commercial/CostsPage.tsx',
+                  './modules/commercial/pages/CostsPage.tsx',
                   {
                     title: 'Ghi nhận & Phân bổ Chi phí (UC-21)',
                     subtitle: 'Theo dõi chi phí vận hành, hỗ trợ NLĐ và phân bổ theo Hub/Khách hàng.',
@@ -357,7 +357,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/commercial/period-lock"
                 element={resolvePage(
-                  './pages/commercial/PeriodLockPage.tsx',
+                  './modules/commercial/pages/PeriodLockPage.tsx',
                   {
                     title: 'Khóa kỳ Độc lập & Kiểm tra Độc lập Read-only (UC-22, UC-29)',
                     subtitle: 'Tách QUARTERLY_KPI và CUSTOMER_BILLING (A04-5), bản LOCKED bất biến & parent_snapshot_id.',
@@ -371,7 +371,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/admin/rbac"
                 element={resolvePage(
-                  './pages/admin/RbacExportPage.tsx',
+                  './modules/admin/pages/RbacExportPage.tsx',
                   {
                     title: 'Phân quyền 5 chiều RBAC & Xuất dữ liệu có duyệt (UC-23, UC-37, UC-38)',
                     subtitle: 'Ma trận SEC-01, Scope Grants theo Hub và phê duyệt xuất PII bởi ACT-12.',
@@ -383,7 +383,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/admin/pii"
                 element={resolvePage(
-                  './pages/admin/PiiRequestsPage.tsx',
+                  './modules/admin/pages/PiiRequestsPage.tsx',
                   {
                     title: 'PII Vault, Consents & Yêu cầu Dữ liệu cá nhân I18 (UC-24)',
                     subtitle: 'Che PII, quản lý chấp thuận và theo dõi SLA yêu cầu xem/sửa/xóa.',
@@ -395,7 +395,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/admin/integrations"
                 element={resolvePage(
-                  './pages/admin/IntegrationsPage.tsx',
+                  './modules/admin/pages/IntegrationsPage.tsx',
                   {
                     title: 'Đồng bộ Google Workspace & Hàng chờ Ngoại lệ (UC-25, UC-26, UC-31)',
                     subtitle: 'Giám sát INT-01..05, tệp mất quyền Workspace và hàng chờ ngoại lệ.',
@@ -407,7 +407,7 @@ const AppRoutes: React.FC = () => (
               <Route
                 path="/admin/audit"
                 element={resolvePage(
-                  './pages/admin/AuditLogPage.tsx',
+                  './modules/admin/pages/AuditLogPage.tsx',
                   {
                     title: 'Nhật ký Kiểm toán Chuỗi băm Bất biến (UC-23, UC-29)',
                     subtitle: 'Tra cứu audit_logs có che PII và kiểm chứng toàn vẹn prev_hash / record_hash.',
