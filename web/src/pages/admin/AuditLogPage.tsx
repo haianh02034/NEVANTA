@@ -20,10 +20,30 @@ import {
   StatusPill,
   Callout,
   ReadOnlyField,
+  Button,
   type DataTableColumn,
 } from '../../components/ui';
+import { VirtualList } from '../../shared/components/VirtualList';
 import type { AuditLogEntry } from '../../types/domain';
 import { resolveUserName } from '../../utils/displayNames';
+
+export const AUDIT_PAGE_SIZE = 50;
+
+export function paginateRows<T>(items: readonly T[], page: number, pageSize = AUDIT_PAGE_SIZE) {
+  const safeSize = Math.max(1, pageSize);
+  const totalPages = Math.max(1, Math.ceil(items.length / safeSize));
+  const currentPage = Math.min(Math.max(1, page), totalPages);
+  const startIndex = (currentPage - 1) * safeSize;
+  const rows = items.slice(startIndex, startIndex + safeSize);
+  return {
+    rows,
+    currentPage,
+    totalPages,
+    start: items.length === 0 ? 0 : startIndex + 1,
+    end: startIndex + rows.length,
+    total: items.length,
+  };
+}
 
 const EVENT_TYPE_VI: Record<string, string> = {
   PERIOD_SNAPSHOT_LOCKED: 'Chốt sổ cuối kỳ',
@@ -74,6 +94,8 @@ const AuditLogPage: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [objectFilter, setObjectFilter] = useState('ALL');
   const [resultFilter, setResultFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [viewMode, setViewMode] = useState<'table' | 'virtual'>('table');
 
   const orderedAsc = useMemo(
     () => [...auditLogs].sort((a, b) => a.seq - b.seq),
@@ -111,7 +133,8 @@ const AuditLogPage: React.FC = () => {
       });
   }, [orderedDesc, roleFilter, objectFilter, resultFilter, search]);
 
-  const selected = filtered.find((a) => a.auditId === selectedAuditId) ?? filtered[0] ?? null;
+  const paged = useMemo(() => paginateRows(filtered, page, AUDIT_PAGE_SIZE), [filtered, page]);
+  const selected = filtered.find((a) => a.auditId === selectedAuditId) ?? paged.rows[0] ?? filtered[0] ?? null;
 
   // Verify hash chain integrity across contiguous seq entries
   const chainValid = useMemo(() => {
@@ -234,13 +257,19 @@ const AuditLogPage: React.FC = () => {
 
       <FilterBar
         searchValue={search}
-        onSearchChange={setSearch}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setPage(1);
+        }}
         searchPlaceholder="Tìm theo tên người thực hiện, hoạt động hoặc mô tả..."
       >
         <div className="w-full sm:w-44">
           <SelectInput
             value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
+            onChange={(e) => {
+              setRoleFilter(e.target.value);
+              setPage(1);
+            }}
             options={[
               { value: 'ALL', label: 'Tất cả vai trò' },
               ...roles.map((r) => ({ value: r.roleId, label: r.roleNameVi })),
@@ -250,7 +279,10 @@ const AuditLogPage: React.FC = () => {
         <div className="w-full sm:w-44">
           <SelectInput
             value={objectFilter}
-            onChange={(e) => setObjectFilter(e.target.value)}
+            onChange={(e) => {
+              setObjectFilter(e.target.value);
+              setPage(1);
+            }}
             options={[
               { value: 'ALL', label: 'Tất cả mục dữ liệu' },
               ...objectTypes.map((ot) => ({ value: ot, label: getObjectTypeLabel(ot) })),
@@ -260,7 +292,10 @@ const AuditLogPage: React.FC = () => {
         <div className="w-full sm:w-36">
           <SelectInput
             value={resultFilter}
-            onChange={(e) => setResultFilter(e.target.value)}
+            onChange={(e) => {
+              setResultFilter(e.target.value);
+              setPage(1);
+            }}
             options={[
               { value: 'ALL', label: 'Mọi kết quả' },
               { value: 'ALLOW', label: 'Hợp lệ' },
@@ -271,15 +306,104 @@ const AuditLogPage: React.FC = () => {
       </FilterBar>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-7">
-          <DataTable
-            columns={columns}
-            data={filtered}
-            rowKey={(a) => a.auditId}
-            selectedKey={selected?.auditId}
-            onSelectRow={(a) => setSelectedAuditId(a.auditId)}
-            sourceFooter="Nhật ký hoạt động được khóa cố định, không thể chỉnh sửa hoặc xóa bỏ."
-          />
+        <div className="lg:col-span-7 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B]">
+            <span className="tabular-nums">
+              {viewMode === 'table'
+                ? `Hiển thị ${paged.start}–${paged.end} / ${paged.total} bản ghi (tối đa ${AUDIT_PAGE_SIZE} dòng/trang)`
+                : `Chế độ cuộn ảo hóa: ${filtered.length} bản ghi (giới hạn DOM nodes)`}
+            </span>
+            <div className="inline-flex items-center gap-1.5">
+              <Button
+                size="sm"
+                variant={viewMode === 'table' ? 'primary' : 'secondary'}
+                onClick={() => setViewMode('table')}
+              >
+                Phân trang
+              </Button>
+              <Button
+                size="sm"
+                variant={viewMode === 'virtual' ? 'primary' : 'secondary'}
+                onClick={() => setViewMode('virtual')}
+              >
+                Cuộn ảo hóa
+              </Button>
+            </div>
+          </div>
+
+          {viewMode === 'table' ? (
+            <>
+              <DataTable
+                columns={columns}
+                data={paged.rows}
+                rowKey={(a) => a.auditId}
+                selectedKey={selected?.auditId}
+                onSelectRow={(a) => setSelectedAuditId(a.auditId)}
+                sourceFooter="Nhật ký hoạt động được khóa cố định, không thể chỉnh sửa hoặc xóa bỏ."
+              />
+              {paged.totalPages > 1 && (
+                <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs">
+                  <span className="text-[#64748B] tabular-nums">
+                    Trang {paged.currentPage} / {paged.totalPages}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={paged.currentPage <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      Trang trước
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={paged.currentPage >= paged.totalPages}
+                      onClick={() => setPage((p) => Math.min(paged.totalPages, p + 1))}
+                    >
+                      Trang sau
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <Card>
+              <VirtualList
+                items={filtered}
+                itemHeight={68}
+                height={460}
+                overscan={3}
+                renderItem={(a) => {
+                  const active = selected?.auditId === a.auditId;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAuditId(a.auditId)}
+                      className={`w-full h-full px-3.5 py-2 border-b border-[#E2E8F0] text-left flex items-center justify-between gap-3 transition-colors ${
+                        active ? 'bg-[#EFF6FF]' : 'bg-white hover:bg-[#F8FAFC]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold text-[#1D5CE5] tabular-nums">
+                            #{a.seq}
+                          </span>
+                          <span className="text-xs font-semibold text-[#0F172A] truncate">
+                            {getEventLabel(a.action)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#64748B] truncate mt-0.5">
+                          {resolveUserName(a.actorUserId)} · {a.summary}
+                        </p>
+                      </div>
+                      <L3StatusPill status={a.result ?? 'ALLOW'} />
+                    </button>
+                  );
+                }}
+              />
+            </Card>
+          )}
         </div>
 
         <div className="lg:col-span-5">

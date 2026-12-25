@@ -404,6 +404,7 @@ export interface NevantaStoreValue {
     phone: string;
     consentGranted: boolean;
     idempotencyKey?: string;
+    turnstileToken?: string;
     locale?: Locale;
     noticeVersion?: string;
     fileMeta?: { fileName?: string; sizeBytes?: number; sampleText?: string };

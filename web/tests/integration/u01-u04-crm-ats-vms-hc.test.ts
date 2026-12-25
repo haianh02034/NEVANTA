@@ -450,7 +450,9 @@ describe('U01-U04: CRM, JD Versions, ATS, D1 Maker-Checker, VMS Partners & Worke
     const phone = '0919' + Math.floor(100000 + Math.random() * 899999);
     const nid = '031098' + Math.floor(100000 + Math.random() * 899999);
 
-    const sub1 = await callRpc<{ ok: boolean; submission_id: string }>(anon, 'rpc_submit_public_application', {
+    // Migration 0017: direct anon EXECUTE on rpc_submit_public_application is revoked;
+    // integration tests simulate the verified Edge Function via adminClient (service_role).
+    const sub1 = await callRpc<{ ok: boolean; submission_id: string }>(adminClient, 'rpc_submit_public_application', {
       p_publication_id: 'PUB-01',
       p_full_name: 'TEST-U02 Nguyen Van Hai',
       p_phone: phone,
@@ -459,7 +461,7 @@ describe('U01-U04: CRM, JD Versions, ATS, D1 Maker-Checker, VMS Partners & Worke
     });
     expect(sub1.data?.ok).toBe(true);
 
-    const sub2 = await callRpc<{ ok: boolean; submission_id: string }>(anon, 'rpc_submit_public_application', {
+    const sub2 = await callRpc<{ ok: boolean; submission_id: string }>(adminClient, 'rpc_submit_public_application', {
       p_publication_id: 'PUB-02',
       p_full_name: 'TEST-U02 Nguyen Van Hai',
       p_phone: phone,
@@ -504,7 +506,7 @@ describe('U01-U04: CRM, JD Versions, ATS, D1 Maker-Checker, VMS Partners & Worke
     expect(appCount).toBe(2);
 
     // 3rd submission with SAME phone but NO national_id -> creates PENDING_VERIFICATION + duplicate_candidates
-    const sub3 = await callRpc<{ ok: boolean; submission_id: string }>(anon, 'rpc_submit_public_application', {
+    const sub3 = await callRpc<{ ok: boolean; submission_id: string }>(adminClient, 'rpc_submit_public_application', {
       p_publication_id: 'PUB-01',
       p_full_name: 'TEST-U02 Shared Phone',
       p_phone: phone,

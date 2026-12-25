@@ -167,7 +167,9 @@ describe('U16: Full Isolated End-to-End Acceptance Scenario (U16a & U16b / TC-U1
     await callRpc(legal, 'rpc_publish_web_listing', { p_publication_id: pub1Id, p_action: 'LEGAL_APPROVE' });
     await callRpc(pm, 'rpc_publish_web_listing', { p_publication_id: pub1Id, p_action: 'PUBLISH' });
 
-    const uv1Sub = await callRpc<{ submission_id: string; receipt_id: string }>(anon, 'rpc_submit_public_application', {
+    // Migration 0017: direct anon EXECUTE on rpc_submit_public_application is revoked;
+    // simulate the Turnstile-verified Edge Function via adminClient (service_role).
+    const uv1Sub = await callRpc<{ submission_id: string; receipt_id: string }>(adminClient, 'rpc_submit_public_application', {
       p_publication_id: pub1Id, p_full_name: 'TEST-U16 UV-01 An', p_phone: '0904000001',
       p_consent_accepted: true, p_idempotency_key: uniqueId('U16-UV1'),
     });

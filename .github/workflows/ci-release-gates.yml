@@ -24,6 +24,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Static security & code hygiene lint
+        run: npm run lint
       - name: Check module dependencies & boundaries
         run: npm run check:deps
       - run: npm run test:unit

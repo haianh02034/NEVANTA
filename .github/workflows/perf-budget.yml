@@ -2,9 +2,9 @@ name: Performance Budget
 
 on:
   pull_request:
-    branches: [main, dev-deploy]
+    branches: [main, dev, dev-deploy]
   push:
-    branches: [main, dev-deploy]
+    branches: [main, dev, dev-deploy]
 
 jobs:
   perf-budget:

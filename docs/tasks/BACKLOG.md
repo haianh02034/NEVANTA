@@ -7,6 +7,11 @@
 - **Quy ước mã ID:** `PLAN-<ID>` cho công việc nâng cấp · `RULE-<ID>` cho quy tắc trong `NEVANTA_Engineering_Rules.md` · `SRS-<ID>` cho mã yêu cầu gốc trong `docs/srs/`.
 - **Thứ tự thực hiện bắt buộc:** Hoàn tất **Phase 01** và được `NGƯỜI` duyệt trước khi sửa mã ứng dụng; sau đó thực hiện tuần tự theo phụ thuộc `02 → 03 → 04 → 05 → 06 → 07 → 08` (mặc định 1 phiên Cline tại một thời điểm, mỗi task một nhánh `task/<TASK-ID>`).
 
+> **Ghi chú chốt Baseline Phase 01 (`2026-12-25`):** Các hiện vật đường cơ sở đã được kiểm chứng trong repo mà không xóa lịch sử bảng gốc bên dưới:
+> - Schema/RPC/RLS & migration `0015`–`0017` trên local loopback `127.0.0.1:54322` (`t3_migration_0015_review.py` `18/18 PASS`, clone `t3_migration_0015.py` `6/6 PASS`, clone `0017` `6/6 PASS`; lưu ý `0016` chờ chốt kỳ phí).
+> - Đường cơ sở frontend/build/perf: `npm run test:unit` (`81/81` PASS trước các file mới đợt Full Completion), `npm run build` PASS (với `VITE_TURNSTILE_SITE_KEY` fail-closed guard), `npm run perf:budget` PASS (`163.4 KB / 170 KB` gz, `138.7 KB / 140 KB` br, `10.9 KB / 20 KB` CSS gz), `node scripts/check-module-deps.mjs` PASS (`129` files, `0` violations, `0` cycles).
+> - Ma trận truy vết thực tế cập nhật tại [`docs/traceability-L3.md`](../traceability-L3.md) và bộ 8 phiếu bổ sung `docs/tasks/GAP-01..08-*.md`. Các hạng mục cần môi trường Staging độc lập (`PLAN-AUD-04`, T4/T6/T7, `k6` Level 4, DR Drill) vẫn giữ trạng thái chờ hạ tầng.
+
 ---
 
 ## Tổng hợp Số lượng Task theo Phase

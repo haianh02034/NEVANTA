@@ -82,6 +82,18 @@ describe('U10-U15: Website VI-EN, 5-Dim RBAC, PII Vault & I18, INT-01..05, Sched
 
     // TC-U10-03: Anon submits application with I18 consent & idempotency_key -> returns receipt_id
     const idemKey = uniqueId('TEST-IDEM-U10');
+    // Migration 0017: direct anon EXECUTE on rpc_submit_public_application is revoked;
+    // assert anon bypass is rejected, then invoke via adminClient (service_role) to
+    // simulate the Turnstile-verified Edge Function.
+    const anonBlocked = await callRpc(anon, 'rpc_submit_public_application', {
+      p_publication_id: pubViId,
+      p_full_name: 'TEST-U10 Anon Bypass Attempt',
+      p_phone: '0911222333',
+      p_consent_accepted: true,
+      p_idempotency_key: uniqueId('TEST-ANON-BLOCK'),
+    });
+    expect(anonBlocked.error).not.toBeNull();
+
     const sub1 = await callRpc<{
       ok: boolean;
       submission_id: string;
@@ -89,7 +101,7 @@ describe('U10-U15: Website VI-EN, 5-Dim RBAC, PII Vault & I18, INT-01..05, Sched
       consent_id: string;
       correlation_id: string;
       duplicate: boolean;
-    }>(anon, 'rpc_submit_public_application', {
+    }>(adminClient, 'rpc_submit_public_application', {
       p_publication_id: pubViId,
       p_full_name: 'TEST-U10 Public Applicant',
       p_phone: '0911222333',
@@ -114,7 +126,7 @@ describe('U10-U15: Website VI-EN, 5-Dim RBAC, PII Vault & I18, INT-01..05, Sched
 
     // Idempotent retry returns exact same receipt_id
     const sub2 = await callRpc<{ ok: boolean; receipt_id: string; duplicate: boolean }>(
-      anon,
+      adminClient,
       'rpc_submit_public_application',
       {
         p_publication_id: pubViId,
@@ -136,7 +148,7 @@ describe('U10-U15: Website VI-EN, 5-Dim RBAC, PII Vault & I18, INT-01..05, Sched
           submission_id: string;
           receipt_id: string;
           duplicate: boolean;
-        }>(anon, 'rpc_submit_public_application', {
+        }>(adminClient, 'rpc_submit_public_application', {
           p_publication_id: pubEnId,
           p_full_name: 'TEST-U10 Concurrent Applicant',
           p_phone: '0911333444',
@@ -158,7 +170,7 @@ describe('U10-U15: Website VI-EN, 5-Dim RBAC, PII Vault & I18, INT-01..05, Sched
     expect(concCount).toBe(1);
 
     // G2-C1: Negative sizeBytes rejected
-    const negSize = await callRpc<{ ok: boolean; error_code?: string }>(anon, 'rpc_submit_public_application', {
+    const negSize = await callRpc<{ ok: boolean; error_code?: string }>(adminClient, 'rpc_submit_public_application', {
       p_publication_id: pubEnId,
       p_full_name: 'Negative Size',
       p_phone: '0911000112',
@@ -170,7 +182,7 @@ describe('U10-U15: Website VI-EN, 5-Dim RBAC, PII Vault & I18, INT-01..05, Sched
     expect(negSize.data?.error_code).toBe('INVALID_FILE_SIZE');
 
     // TC-U10-04: Reject missing consent, bad extension, >5MB, EICAR malware, REVOKED, EXPIRED
-    const noConsent = await callRpc<{ ok: boolean; error_code?: string }>(anon, 'rpc_submit_public_application', {
+    const noConsent = await callRpc<{ ok: boolean; error_code?: string }>(adminClient, 'rpc_submit_public_application', {
       p_publication_id: pubViId,
       p_full_name: 'No Consent',
       p_phone: '0911000111',
@@ -180,7 +192,7 @@ describe('U10-U15: Website VI-EN, 5-Dim RBAC, PII Vault & I18, INT-01..05, Sched
     expect(noConsent.data?.ok).toBe(false);
     expect(noConsent.data?.error_code).toBe('CONSENT_REQUIRED');
 
-    const badExt = await callRpc<{ ok: boolean; error_code?: string }>(anon, 'rpc_submit_public_application', {
+    const badExt = await callRpc<{ ok: boolean; error_code?: string }>(adminClient, 'rpc_submit_public_application', {
       p_publication_id: pubViId,
       p_full_name: 'Bad File',
       p_phone: '0911000111',
@@ -190,7 +202,7 @@ describe('U10-U15: Website VI-EN, 5-Dim RBAC, PII Vault & I18, INT-01..05, Sched
     });
     expect(badExt.data?.error_code).toBe('INVALID_FILE_TYPE');
 
-    const tooBig = await callRpc<{ ok: boolean; error_code?: string }>(anon, 'rpc_submit_public_application', {
+    const tooBig = await callRpc<{ ok: boolean; error_code?: string }>(adminClient, 'rpc_submit_public_application', {
       p_publication_id: pubViId,
       p_full_name: 'Big File',
       p_phone: '0911000111',
@@ -200,7 +212,7 @@ describe('U10-U15: Website VI-EN, 5-Dim RBAC, PII Vault & I18, INT-01..05, Sched
     });
     expect(tooBig.data?.error_code).toBe('FILE_TOO_LARGE');
 
-    const eicar = await callRpc<{ ok: boolean; error_code?: string }>(anon, 'rpc_submit_public_application', {
+    const eicar = await callRpc<{ ok: boolean; error_code?: string }>(adminClient, 'rpc_submit_public_application', {
       p_publication_id: pubViId,
       p_full_name: 'EICAR File',
       p_phone: '0911000111',
@@ -222,7 +234,7 @@ describe('U10-U15: Website VI-EN, 5-Dim RBAC, PII Vault & I18, INT-01..05, Sched
       .eq('publication_id', pubViId);
     expect(afterRevoke).toEqual([]);
 
-    const subRevoked = await callRpc<{ ok: boolean; error_code?: string }>(anon, 'rpc_submit_public_application', {
+    const subRevoked = await callRpc<{ ok: boolean; error_code?: string }>(adminClient, 'rpc_submit_public_application', {
       p_publication_id: pubViId,
       p_full_name: 'Late Applicant',
       p_phone: '0911000111',
@@ -237,7 +249,7 @@ describe('U10-U15: Website VI-EN, 5-Dim RBAC, PII Vault & I18, INT-01..05, Sched
       .update({ valid_from: '2025-01-01', valid_to: '2025-01-02' })
       .eq('publication_id', pubEnId);
     expect(expUpdErr).toBeNull();
-    const subExpired = await callRpc<{ ok: boolean; error_code?: string }>(anon, 'rpc_submit_public_application', {
+    const subExpired = await callRpc<{ ok: boolean; error_code?: string }>(adminClient, 'rpc_submit_public_application', {
       p_publication_id: pubEnId,
       p_full_name: 'Expired Applicant',
       p_phone: '0911000111',
@@ -555,7 +567,7 @@ describe('U10-U15: Website VI-EN, 5-Dim RBAC, PII Vault & I18, INT-01..05, Sched
     const u12Phone = '0912' + Math.floor(100000 + Math.random() * 899999);
     const u12Nid = '031098' + Math.floor(100000 + Math.random() * 899999);
     const pubCvSub = await callRpc<{ ok: boolean; submission_id: string }>(
-      anonU12,
+      adminClient,
       'rpc_submit_public_application',
       {
         p_publication_id: 'PUB-01',
@@ -813,7 +825,7 @@ describe('U10-U15: Website VI-EN, 5-Dim RBAC, PII Vault & I18, INT-01..05, Sched
     // TC-U13-01: INT-01 correlation_id & receipt_id with no raw PII in audit/outbox
     const rawPhone = '0988777666';
     const int01 = await callRpc<{ ok: boolean; submission_id: string; receipt_id: string; correlation_id: string }>(
-      anon,
+      adminClient,
       'rpc_submit_public_application',
       {
         p_publication_id: 'PUB-01',

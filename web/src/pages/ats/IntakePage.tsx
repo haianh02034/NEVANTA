@@ -44,6 +44,8 @@ const formatDateVn = (iso?: string): string => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 };
 
+const INTAKE_PAGE_SIZE = 50;
+
 export const IntakePage: React.FC = () => {
   const {
     currentRole,
@@ -63,6 +65,8 @@ export const IntakePage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'submissions' | 'intake' | 'duplicates' | 'merges'>(
     'submissions'
   );
+  const [subPage, setSubPage] = useState(1);
+  const [personPage, setPersonPage] = useState(1);
   const [selectedSubId, setSelectedSubId] = useState<string>('');
   const [selectedPersonId, setSelectedPersonId] = useState<string>('');
   const [selectedDupId, setSelectedDupId] = useState<string>('');
@@ -298,8 +302,15 @@ export const IntakePage: React.FC = () => {
 
         <CardBody className="p-0">
           {activeTab === 'submissions' ? (
-            <DataTable
-              data={submissions}
+            (() => {
+              const totalSubPages = Math.max(1, Math.ceil(submissions.length / INTAKE_PAGE_SIZE));
+              const curSubPage = Math.min(Math.max(1, subPage), totalSubPages);
+              const subStart = (curSubPage - 1) * INTAKE_PAGE_SIZE;
+              const pagedSubmissions = submissions.slice(subStart, subStart + INTAKE_PAGE_SIZE);
+              return (
+                <>
+                  <DataTable
+                    data={pagedSubmissions}
               rowKey={(s) => s.submissionId}
               selectedKey={selectedSub?.submissionId}
               onSelectRow={(s) => setSelectedSubId(s.submissionId)}
@@ -370,9 +381,44 @@ export const IntakePage: React.FC = () => {
                 },
               ]}
             />
+                  {totalSubPages > 1 && (
+                    <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-t border-[#E2E8F0] bg-[#F8FAFC] text-xs">
+                      <span className="text-[#64748B] tabular-nums">
+                        Trang {curSubPage} / {totalSubPages} ({submissions.length} lượt nộp, tối đa {INTAKE_PAGE_SIZE}/trang)
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={curSubPage <= 1}
+                          onClick={() => setSubPage((p) => Math.max(1, p - 1))}
+                        >
+                          Trang trước
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={curSubPage >= totalSubPages}
+                          onClick={() => setSubPage((p) => Math.min(totalSubPages, p + 1))}
+                        >
+                          Trang sau
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()
           ) : activeTab === 'intake' ? (
-            <DataTable
-              data={visiblePersons}
+            (() => {
+              const totalPersonPages = Math.max(1, Math.ceil(visiblePersons.length / INTAKE_PAGE_SIZE));
+              const curPersonPage = Math.min(Math.max(1, personPage), totalPersonPages);
+              const personStart = (curPersonPage - 1) * INTAKE_PAGE_SIZE;
+              const pagedPersons = visiblePersons.slice(personStart, personStart + INTAKE_PAGE_SIZE);
+              return (
+                <>
+                  <DataTable
+                    data={pagedPersons}
               rowKey={(p) => p.personId}
               selectedKey={selectedPerson?.personId}
               onSelectRow={(p) => setSelectedPersonId(p.personId)}
@@ -424,6 +470,34 @@ export const IntakePage: React.FC = () => {
                 },
               ]}
             />
+                  {totalPersonPages > 1 && (
+                    <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-t border-[#E2E8F0] bg-[#F8FAFC] text-xs">
+                      <span className="text-[#64748B] tabular-nums">
+                        Trang {curPersonPage} / {totalPersonPages} ({visiblePersons.length} ứng viên, tối đa {INTAKE_PAGE_SIZE}/trang)
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={curPersonPage <= 1}
+                          onClick={() => setPersonPage((p) => Math.max(1, p - 1))}
+                        >
+                          Trang trước
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={curPersonPage >= totalPersonPages}
+                          onClick={() => setPersonPage((p) => Math.min(totalPersonPages, p + 1))}
+                        >
+                          Trang sau
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()
           ) : activeTab === 'duplicates' ? (
             <DataTable
               data={duplicates}
@@ -818,6 +892,7 @@ export const IntakePage: React.FC = () => {
           />
         </form>
       </Modal>
+
 
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
     </div>

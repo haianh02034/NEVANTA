@@ -10,7 +10,7 @@ export interface CrmWebActionDeps {
   isAuthenticated: boolean;
 }
 
-export function useCrmWebActions({ callRpc, currentRole, locale, isAuthenticated }: CrmWebActionDeps) {
+export function useCrmWebActions({ callRpc, currentRole, locale }: CrmWebActionDeps) {
 // -------------------------------------------------------------------------
 // Subsystem 1 & 2: CRM, Catalogs & Web
 // -------------------------------------------------------------------------
@@ -181,32 +181,75 @@ const submitPublicApplication: NevantaStoreValue['submitPublicApplication'] = us
         ? `idem-${crypto.randomUUID()}`
         : `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
 
-    return callRpc(
-      'rpc_submit_public_application',
-      {
-        p_publication_id: payload.publicationId,
-        p_full_name: payload.fullName,
-        p_phone: payload.phone,
-        p_consent_accepted: payload.consentGranted,
-        p_idempotency_key: idemKey,
-        p_locale: payload.locale ?? locale,
-        p_notice_version: payload.noticeVersion ?? 'I18-v1.0',
-        p_file_meta: payload.fileMeta ?? {},
-      },
-      (res) =>
-        res.duplicate
+    // Migration 0017 / WEB-03 / SEC-04: Direct anon/authenticated calls to
+    // `rpc_submit_public_application` are revoked. Route through the Edge Function
+    // which verifies Turnstile server-side before invoking the service_role RPC.
+    const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim().replace(/\/+$/, '');
+    const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim();
+    if (!supabaseUrl || !supabaseAnonKey) {
+      return {
+        ok: false,
+        message: 'Cổng tiếp nhận hồ sơ chưa được cấu hình (thiếu endpoint Supabase).',
+      };
+    }
+
+    try {
+      const resp = await fetch(`${supabaseUrl}/functions/v1/submit-public-application`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${supabaseAnonKey}`,
+        },
+        body: JSON.stringify({
+          publicationId: payload.publicationId,
+          fullName: payload.fullName,
+          phone: payload.phone,
+          consentGranted: payload.consentGranted,
+          idempotencyKey: idemKey,
+          turnstileToken: payload.turnstileToken || undefined,
+          locale: payload.locale ?? locale,
+          noticeVersion: payload.noticeVersion ?? 'I18-v1.0',
+          fileMeta: payload.fileMeta ?? {},
+        }),
+      });
+
+      const res = (await resp.json().catch(() => null)) as {
+        ok?: boolean;
+        receipt_id?: string;
+        submission_id?: string;
+        correlation_id?: string;
+        duplicate?: boolean;
+        message?: string;
+      } | null;
+
+      if (!resp.ok || !res?.ok || !res.receipt_id || !res.submission_id) {
+        return {
+          ok: false,
+          message: res?.message ?? 'Không thể nộp hồ sơ qua cổng tiếp nhận. Vui lòng thử lại sau.',
+        };
+      }
+
+      return {
+        ok: true,
+        message: res.duplicate
           ? `Yêu cầu trùng khóa idempotency (${idemKey}) — trả lại mã biên nhận cũ ${String(res.receipt_id)}.`
           : `Nộp hồ sơ thành công! Mã biên nhận: ${String(res.receipt_id)}`,
-      (res) => ({
-        receiptId: String(res.receipt_id),
-        submissionId: String(res.submission_id),
-        correlationId: String(res.correlation_id ?? ''),
-        duplicate: Boolean(res.duplicate),
-      }),
-      { publicOnly: !isAuthenticated }
-    );
+        data: {
+          receiptId: String(res.receipt_id),
+          submissionId: String(res.submission_id),
+          correlationId: String(res.correlation_id ?? ''),
+          duplicate: Boolean(res.duplicate),
+        },
+      };
+    } catch {
+      return {
+        ok: false,
+        message: 'Lỗi kết nối tới cổng tiếp nhận hồ sơ. Vui lòng thử lại sau.',
+      };
+    }
   },
-  [callRpc, isAuthenticated, locale]
+  [locale]
 );
 
 
