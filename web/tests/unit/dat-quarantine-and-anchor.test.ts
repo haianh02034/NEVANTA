@@ -8,6 +8,7 @@ import {
 } from '../../../supabase/functions/quarantine-upload/handler';
 import {
   createAuditHashAnchorHandler,
+  createS3AnchorPersister,
   type AuditChainEntry,
 } from '../../../supabase/functions/audit-hash-anchor/handler';
 
@@ -258,6 +259,63 @@ describe('audit-hash-anchor handler (PLAN-DAT-11)', () => {
     expect(data.manifest.segment_sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(data.manifest.signature_hmac_sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(persisted).toHaveLength(1);
+  });
+
+  it('fails closed (503) when S3/R2 anchor storage env vars are missing', async () => {
+    const persistAnchor = createS3AnchorPersister({ getEnv: () => undefined });
+    const handler = createAuditHashAnchorHandler({
+      getEnv: (k) => (k === 'AUDIT_ANCHOR_SIGNING_KEY' ? 'test-anchor-signing-key' : undefined),
+      persistAnchor: async (m) => {
+        await persistAnchor(m);
+      },
+      requireStorage: true,
+    });
+    const chain = await buildValidChain(2);
+    const resp = await handler(makeAnchorReq(chain));
+    expect(resp.status).toBe(503);
+    expect(((await resp.json()) as { error_code: string }).error_code).toBe(
+      'ANCHOR_STORAGE_NOT_CONFIGURED'
+    );
+  });
+
+  it('signs a valid AWS SigV4 PUT request with If-None-Match: * for R2/S3 storage', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const env: Record<string, string> = {
+      AUDIT_ANCHOR_SIGNING_KEY: 'test-anchor-signing-key',
+      AUDIT_ANCHOR_S3_ENDPOINT: 'https://example.r2.cloudflarestorage.com',
+      AUDIT_ANCHOR_S3_BUCKET: 'nevanta-audit-anchors',
+      AUDIT_ANCHOR_S3_ACCESS_KEY_ID: 'TESTACCESSKEY',
+      AUDIT_ANCHOR_S3_SECRET_ACCESS_KEY: 'test-secret-key',
+      AUDIT_ANCHOR_S3_REGION: 'auto',
+    };
+    const persistAnchor = createS3AnchorPersister({
+      getEnv: (k) => env[k],
+      now: () => new Date('2026-12-25T10:00:00.000Z'),
+      fetchImpl: async (input, init) => {
+        calls.push({ url: String(input), init: init ?? {} });
+        return new Response('', { status: 200 });
+      },
+    });
+    const handler = createAuditHashAnchorHandler({
+      getEnv: (k) => env[k],
+      now: () => new Date('2026-12-25T10:00:00.000Z'),
+      persistAnchor: async (m) => {
+        await persistAnchor(m);
+      },
+      requireStorage: true,
+    });
+    const chain = await buildValidChain(2);
+    const resp = await handler(makeAnchorReq(chain));
+    expect(resp.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toMatch(
+      /^https:\/\/example\.r2\.cloudflarestorage\.com\/nevanta-audit-anchors\/audit-anchors\/2026\/12\/25\//
+    );
+    const headers = calls[0].init.headers as Record<string, string>;
+    expect(headers['If-None-Match']).toBe('*');
+    expect(headers['Authorization']).toMatch(
+      /^AWS4-HMAC-SHA256 Credential=TESTACCESSKEY\/20261225\/auto\/s3\/aws4_request, SignedHeaders=.*Signature=[0-9a-f]{64}$/
+    );
   });
 
   it('migration 0018 enforces guarded export and service_role-only key rotation', () => {

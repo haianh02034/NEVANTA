@@ -30,6 +30,142 @@ export interface AuditAnchorDeps {
   getEnv: (name: string) => string | undefined;
   now?: () => Date;
   persistAnchor?: (manifest: AuditAnchorManifest) => Promise<void>;
+  requireStorage?: boolean;
+}
+
+export interface S3AnchorConfig {
+  endpoint: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  region: string;
+}
+
+async function hmacSha256Bytes(key: ArrayBuffer | Uint8Array, value: string): Promise<ArrayBuffer> {
+  const rawKey = key instanceof Uint8Array ? key : new Uint8Array(key);
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    rawKey as BufferSource,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  return crypto.subtle.sign('HMAC', cryptoKey, new TextEncoder().encode(value));
+}
+
+function bytesToHex(buf: ArrayBuffer): string {
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export function resolveS3AnchorConfig(
+  getEnv: (name: string) => string | undefined
+): S3AnchorConfig | null {
+  const endpoint = (getEnv('AUDIT_ANCHOR_S3_ENDPOINT') ?? '').trim().replace(/\/+$/, '');
+  const bucket = (getEnv('AUDIT_ANCHOR_S3_BUCKET') ?? '').trim();
+  const accessKeyId = (getEnv('AUDIT_ANCHOR_S3_ACCESS_KEY_ID') ?? '').trim();
+  const secretAccessKey = (getEnv('AUDIT_ANCHOR_S3_SECRET_ACCESS_KEY') ?? '').trim();
+  const region = (getEnv('AUDIT_ANCHOR_S3_REGION') ?? 'auto').trim() || 'auto';
+  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) {
+    return null;
+  }
+  return { endpoint, bucket, accessKeyId, secretAccessKey, region };
+}
+
+export function buildAnchorObjectKey(manifest: AuditAnchorManifest): string {
+  const datePart = manifest.anchored_at.slice(0, 10).replace(/-/g, '/');
+  const safeTs = manifest.anchored_at.replace(/[:.]/g, '-');
+  const safeFirst = manifest.first_log_id.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeLast = manifest.last_log_id.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `audit-anchors/${datePart}/${safeTs}_${safeFirst}_${safeLast}.json`;
+}
+
+/**
+ * Zero-dependency S3/Cloudflare R2 anchor writer using AWS Signature V4 (Web Crypto).
+ * Sends `If-None-Match: *` to prevent overwriting existing manifests (WORM-style guard).
+ */
+export function createS3AnchorPersister(options: {
+  getEnv: (name: string) => string | undefined;
+  fetchImpl?: typeof fetch;
+  now?: () => Date;
+}) {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const now = options.now ?? (() => new Date());
+
+  return async function persistAnchorToS3(manifest: AuditAnchorManifest): Promise<{ key: string }> {
+    const cfg = resolveS3AnchorConfig(options.getEnv);
+    if (!cfg) {
+      const err = new Error('ANCHOR_STORAGE_NOT_CONFIGURED');
+      err.name = 'AnchorStorageConfigError';
+      throw err;
+    }
+
+    const key = buildAnchorObjectKey(manifest);
+    const baseUrl = new URL(cfg.endpoint);
+    const encodedPath = `/${cfg.bucket}/${key}`
+      .split('/')
+      .map((seg) => encodeURIComponent(seg))
+      .join('/')
+      .replace(/\/+/g, '/');
+    const targetUrl = `${baseUrl.origin}${encodedPath}`;
+    const bodyText = JSON.stringify(manifest);
+    const payloadHash = await sha256Hex(bodyText);
+
+    const amzDate = now().toISOString().replace(/[:-]|\.\d{3}/g, '');
+    const dateStamp = amzDate.slice(0, 8);
+    const canonicalHeaders =
+      `content-type:application/json; charset=utf-8\n` +
+      `host:${baseUrl.host}\n` +
+      `if-none-match:*\n` +
+      `x-amz-content-sha256:${payloadHash}\n` +
+      `x-amz-date:${amzDate}\n`;
+    const signedHeaders = 'content-type;host;if-none-match;x-amz-content-sha256;x-amz-date';
+    const canonicalRequest = [
+      'PUT',
+      encodedPath,
+      '',
+      canonicalHeaders,
+      signedHeaders,
+      payloadHash,
+    ].join('\n');
+
+    const credentialScope = `${dateStamp}/${cfg.region}/s3/aws4_request`;
+    const stringToSign = [
+      'AWS4-HMAC-SHA256',
+      amzDate,
+      credentialScope,
+      await sha256Hex(canonicalRequest),
+    ].join('\n');
+
+    const kDate = await hmacSha256Bytes(new TextEncoder().encode(`AWS4${cfg.secretAccessKey}`), dateStamp);
+    const kRegion = await hmacSha256Bytes(kDate, cfg.region);
+    const kService = await hmacSha256Bytes(kRegion, 's3');
+    const kSigning = await hmacSha256Bytes(kService, 'aws4_request');
+    const signature = bytesToHex(await hmacSha256Bytes(kSigning, stringToSign));
+
+    const authorization =
+      `AWS4-HMAC-SHA256 Credential=${cfg.accessKeyId}/${credentialScope}, ` +
+      `SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+    const resp = await fetchImpl(targetUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'If-None-Match': '*',
+        'x-amz-content-sha256': payloadHash,
+        'x-amz-date': amzDate,
+        Authorization: authorization,
+      },
+      body: bodyText,
+    });
+
+    if (!resp.ok) {
+      throw new Error(`ANCHOR_STORAGE_HTTP_${resp.status}`);
+    }
+
+    return { key };
+  };
 }
 
 async function sha256Hex(value: string): Promise<string> {
@@ -163,7 +299,27 @@ export function createAuditHashAnchorHandler(deps: AuditAnchorDeps) {
     };
 
     if (deps.persistAnchor) {
-      await deps.persistAnchor(manifest);
+      try {
+        await deps.persistAnchor(manifest);
+      } catch (err) {
+        const isConfigMissing =
+          err instanceof Error && err.message === 'ANCHOR_STORAGE_NOT_CONFIGURED';
+        return jsonResponse(isConfigMissing ? 503 : 502, {
+          ok: false,
+          error_code: isConfigMissing
+            ? 'ANCHOR_STORAGE_NOT_CONFIGURED'
+            : 'ANCHOR_STORAGE_WRITE_FAILED',
+          message: isConfigMissing
+            ? 'External WORM/R2/S3 anchor storage is not configured (fail-closed).'
+            : 'Failed to persist anchor manifest to external storage.',
+        });
+      }
+    } else if (deps.requireStorage) {
+      return jsonResponse(503, {
+        ok: false,
+        error_code: 'ANCHOR_STORAGE_NOT_CONFIGURED',
+        message: 'External WORM/R2/S3 anchor storage is not configured (fail-closed).',
+      });
     }
 
     return jsonResponse(200, { ok: true, manifest });
