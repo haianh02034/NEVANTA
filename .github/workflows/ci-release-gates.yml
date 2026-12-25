@@ -28,7 +28,12 @@ jobs:
         run: npm run lint
       - name: Check module dependencies & boundaries
         run: npm run check:deps
-      - run: npm run test:unit
+      - name: Run unit tests
+        env:
+          # Dummy loopback config so modules importing src/lib/supabase.ts load cleanly without .env.local.
+          VITE_SUPABASE_URL: http://127.0.0.1:54321
+          VITE_SUPABASE_ANON_KEY: ci-unit-test-dummy-anon-key
+        run: npm run test:unit
       - name: Build production bundle (CI check)
         env:
           # Real deploys remain fail-closed in vite.config.ts; CI uses repo Variable or Cloudflare's public dummy key.
