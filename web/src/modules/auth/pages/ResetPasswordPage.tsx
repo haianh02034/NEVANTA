@@ -657,13 +657,19 @@ export const ResetPasswordPage: React.FC = () => {
           )}
 
           {step !== 'done' && (
-            <div className="mt-6 pt-5 border-t border-[#E2E8F0] flex items-center justify-center">
+            <div className="mt-6 pt-5 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2 text-xs">
               <Link
                 to="/"
-                className="text-xs font-semibold text-[#64748B] hover:text-[#0F172A] inline-flex items-center gap-1.5"
+                className="font-semibold text-[#64748B] hover:text-[#0F172A] inline-flex items-center gap-1.5"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 Quay lại đăng nhập
+              </Link>
+              <Link
+                to="/auth/recovery-support"
+                className="font-semibold text-[#1D5CE5] hover:underline"
+              >
+                Không truy cập được email?
               </Link>
             </div>
           )}

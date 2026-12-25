@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock, Mail, KeyRound, ShieldAlert, LogOut, Globe, ArrowRight, Loader2 } from 'lucide-react';
 import { useNevantaStore } from '../../store/useNevantaStore';
-import { isUatSwitcherEnabled } from '../../lib/supabase';
+import { isUatSwitcherEnabled, supabase } from '../../lib/supabase';
+
+const LoginMfaChallenge = React.lazy(() => import('./LoginMfaChallenge'));
 
 export const LoginGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
@@ -22,7 +24,64 @@ export const LoginGate: React.FC<{ children: React.ReactNode }> = ({ children })
   const [switchingId, setSwitchingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // TOTP MFA challenge state (fail-closed: never enter children if AAL2 is required)
+  const [mfaChecking, setMfaChecking] = useState(false);
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [mfaFactors, setMfaFactors] = useState<Array<{ id: string; friendlyName?: string }>>([]);
+
   const showUatQuickLogin = isUatSwitcherEnabled();
+
+  useEffect(() => {
+    let active = true;
+    const checkMfa = async () => {
+      if (!isAuthenticated || !session) {
+        if (active) {
+          setMfaRequired(false);
+          setMfaFactors([]);
+        }
+        return;
+      }
+
+      const mfaApi = supabase?.auth?.mfa;
+      if (
+        !mfaApi ||
+        typeof mfaApi.getAuthenticatorAssuranceLevel !== 'function' ||
+        typeof mfaApi.listFactors !== 'function'
+      ) {
+        return;
+      }
+
+      setMfaChecking(true);
+      try {
+        const { data: aalData } = await mfaApi.getAuthenticatorAssuranceLevel();
+        if (!active) return;
+
+        if (aalData?.currentLevel === 'aal1' && aalData?.nextLevel === 'aal2') {
+          const { data: factorData } = await mfaApi.listFactors();
+          if (!active) return;
+          const verifiedTotp = (factorData?.totp ?? [])
+            .filter((f) => f.status === 'verified')
+            .map((f) => ({ id: f.id, friendlyName: f.friendly_name || undefined }));
+
+          if (verifiedTotp.length > 0) {
+            setMfaFactors(verifiedTotp);
+            setMfaRequired(true);
+            return;
+          }
+        }
+        setMfaRequired(false);
+      } catch {
+        // Keep current gate state if MFA check fails
+      } finally {
+        if (active) setMfaChecking(false);
+      }
+    };
+
+    void checkMfa();
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, session?.access_token]);
 
   if (authLoading) {
     return (
@@ -75,6 +134,31 @@ export const LoginGate: React.FC<{ children: React.ReactNode }> = ({ children })
           </div>
         </div>
       </div>
+    );
+  }
+
+  if (isAuthenticated && mfaChecking) {
+    return (
+      <div className="min-h-screen bg-[#F4F7FB] flex items-center justify-center p-6">
+        <div className="bg-white rounded-2xl border border-[#E2E8F0] shadow-sm px-8 py-10 text-center max-w-sm w-full">
+          <Loader2 className="w-8 h-8 text-[#1D5CE5] animate-spin mx-auto" />
+          <p className="mt-4 text-sm font-semibold text-[#0F172A]">
+            Đang kiểm tra xác thực hai lớp (MFA)...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isAuthenticated && mfaRequired) {
+    return (
+      <Suspense fallback={null}>
+        <LoginMfaChallenge
+          factors={mfaFactors}
+          onVerified={() => setMfaRequired(false)}
+          onSignOut={signOut}
+        />
+      </Suspense>
     );
   }
 

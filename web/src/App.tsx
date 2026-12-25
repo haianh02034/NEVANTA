@@ -115,6 +115,16 @@ const AppRoutes: React.FC = () => (
       })}
     />
 
+    {/* Public Recovery Support / Contact IT Guide (No Login) */}
+    <Route
+      path="/auth/recovery-support"
+      element={resolvePage('./modules/auth/pages/RecoverySupportPage.tsx', {
+        title: 'Hỗ trợ khôi phục tài khoản',
+        subtitle: 'Hướng dẫn liên hệ IT Admin (ACT-14) khi mất quyền truy cập email hoặc MFA.',
+        owner: '@ops-ui',
+      })}
+    />
+
     {/* Internal Operations Workbench (Protected by LoginGate) */}
     <Route
       path="/*"
@@ -145,6 +155,14 @@ const AppRoutes: React.FC = () => (
                 element={resolvePage('./pages/ProfilePage.tsx', {
                   title: 'Hồ sơ cá nhân',
                   subtitle: 'Quản lý và chỉnh sửa thông tin cá nhân của bạn.',
+                  owner: '@ops-ui',
+                })}
+              />
+              <Route
+                path="/auth/mfa-enroll"
+                element={resolvePage('./modules/auth/pages/MfaEnrollPage.tsx', {
+                  title: 'Đăng ký xác thực hai lớp (TOTP)',
+                  subtitle: 'Quét mã QR và kích hoạt Authenticator bảo vệ tài khoản.',
                   owner: '@ops-ui',
                 })}
               />
@@ -424,6 +442,18 @@ const AppRoutes: React.FC = () => (
                     owner: '@ops-ui',
                   },
                   '/admin/audit'
+                )}
+              />
+              <Route
+                path="/admin/auth-recovery-exceptions"
+                element={resolvePage(
+                  './modules/admin/pages/AuthRecoveryExceptionsPage.tsx',
+                  {
+                    title: 'Cảnh báo Khôi phục mật khẩu (ACT-14)',
+                    subtitle: 'Theo dõi và xử lý ngoại lệ AUTH_RECOVERY khi thu hồi phiên thất bại.',
+                    owner: '@ops-ui',
+                  },
+                  '/admin/integrations'
                 )}
               />
 

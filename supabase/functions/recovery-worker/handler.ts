@@ -84,20 +84,102 @@ function parseQuotaHeader(headers: Headers, name: string): number | null {
   return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : null;
 }
 
+function renderRecoveryEmail(title: string, preview: string, content: string): string {
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${title} | NEVANTA</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F4F7FB;color:#0F172A;font-family:'Segoe UI',Arial,sans-serif;">
+  <div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;">${preview}</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F4F7FB">
+    <tr>
+      <td align="center" style="padding:24px 12px;">
+        <!--[if mso]><table role="presentation" width="520" align="center" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#FFFFFF" style="max-width:520px;border:1px solid #E2E8F0;border-radius:16px;border-collapse:separate;">
+          <tr>
+            <td bgcolor="#0F1D3D" style="padding:17px 24px;border-radius:15px 15px 0 0;color:#FFFFFF;font-family:'Segoe UI',Arial,sans-serif;font-size:16px;font-weight:700;line-height:24px;letter-spacing:1px;">NEVANTA</td>
+          </tr>
+          <tr>
+            <td style="padding:24px;color:#334155;font-family:'Segoe UI',Arial,sans-serif;font-size:16px;line-height:24px;">
+              <h1 style="margin:0 0 12px;color:#0F172A;font-size:24px;font-weight:700;line-height:32px;">${title}</h1>
+              ${content}
+            </td>
+          </tr>
+        </table>
+        <!--[if mso]></td></tr></table><![endif]-->
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
 function renderEmailBody(parsed: Record<string, unknown>): { text: string; html: string } {
   const template = String(parsed.template ?? '');
   if (template === 'RECOVERY_OTP') {
-    const otp = String(parsed.otp ?? '');
+    const resetPageUrl = 'https://dev.neciam.vn/auth/reset-password';
+    const title = 'Đặt lại mật khẩu';
+    const intro = 'Nhập mã xác minh dưới đây trên trang đặt lại mật khẩu NEVANTA.';
+    const otp = String(parsed.otp ?? '').replace(/\D/g, '').slice(0, 8);
     const mins = Number(parsed.expiresInMinutes ?? 10);
+    const codeGuidance = `Mã dùng một lần và hết hạn sau ${mins} phút. Không chia sẻ mã này với bất kỳ ai.`;
+    const action = 'Mở trang đặt lại mật khẩu';
+    const unexpectedRequest = 'Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này.';
     return {
-      text: `Mã xác minh khôi phục mật khẩu NEVANTA của bạn là: ${otp}. Mã có hiệu lực trong ${mins} phút. Không chia sẻ mã này với bất kỳ ai.`,
-      html: `<p>Mã xác minh khôi phục mật khẩu <strong>NEVANTA</strong> của bạn là:</p><p style="font-size:24px;font-weight:bold;letter-spacing:4px;">${otp}</p><p>Mã có hiệu lực trong ${mins} phút. Không chia sẻ mã này với bất kỳ ai.</p>`,
+      text: [
+        `NEVANTA — ${title}`,
+        '',
+        intro,
+        `Mã xác minh: ${otp}`,
+        codeGuidance,
+        '',
+        `${action}: ${resetPageUrl}`,
+        '',
+        unexpectedRequest,
+      ].join('\n'),
+      html: renderRecoveryEmail(title, 'Dùng mã trong email để đặt lại mật khẩu NEVANTA.', `
+        <p style="margin:0 0 20px;">${intro}</p>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+          <tr>
+            <td align="center" bgcolor="#EFF6FF" style="padding:16px 12px;border:1px solid #BFDBFE;border-radius:12px;color:#1E3A8A;">
+              <p style="margin:0 0 4px;font-family:'Segoe UI',Arial,sans-serif;font-size:14px;font-weight:600;line-height:20px;">Mã xác minh</p>
+              <p dir="ltr" style="margin:0;font-family:Consolas,'Courier New',monospace;font-size:28px;font-weight:700;line-height:36px;letter-spacing:3px;">${otp}</p>
+            </td>
+          </tr>
+        </table>
+        <p style="margin:12px 0 20px;color:#475569;font-size:14px;line-height:22px;">${codeGuidance}</p>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+          <tr>
+            <td align="center" bgcolor="#1D5CE5" style="border-radius:8px;">
+              <a href="${resetPageUrl}" style="display:block;border:12px solid #1D5CE5;border-radius:8px;color:#FFFFFF;font-family:'Segoe UI',Arial,sans-serif;font-size:16px;font-weight:700;line-height:24px;text-decoration:none;">${action}</a>
+            </td>
+          </tr>
+        </table>
+        <p style="margin:20px 0 0;padding-top:16px;border-top:1px solid #E2E8F0;color:#475569;font-size:14px;line-height:22px;">${unexpectedRequest}</p>
+      `),
     };
   }
   if (template === 'PASSWORD_CHANGED') {
+    const title = 'Mật khẩu đã được thay đổi';
+    const confirmation = 'Mật khẩu tài khoản NEVANTA Workbench của bạn vừa được cập nhật.';
+    const warningTitle = 'Bạn không thực hiện thay đổi này?';
+    const warning = 'Hãy liên hệ ngay với bộ phận IT để được hỗ trợ bảo vệ tài khoản.';
     return {
-      text: 'Mật khẩu tài khoản NEVANTA của bạn vừa được thay đổi. Nếu bạn không thực hiện thao tác này, vui lòng liên hệ bộ phận IT ngay lập tức.',
-      html: '<p>Mật khẩu tài khoản <strong>NEVANTA</strong> của bạn vừa được thay đổi.</p><p>Nếu bạn không thực hiện thao tác này, vui lòng liên hệ bộ phận IT ngay lập tức.</p>',
+      text: `${confirmation}\n\n${warningTitle}\n${warning}`,
+      html: renderRecoveryEmail(title, 'Thông báo về thay đổi mật khẩu tài khoản NEVANTA.', `
+        <p style="margin:0 0 20px;">${confirmation}</p>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+          <tr>
+            <td bgcolor="#FEF2F2" style="padding:14px 16px;border:1px solid #FECACA;border-radius:10px;color:#7F1D1D;font-family:'Segoe UI',Arial,sans-serif;font-size:14px;line-height:22px;">
+              <h2 style="margin:0 0 4px;font-size:16px;line-height:24px;">${warningTitle}</h2>
+              <p style="margin:0;">${warning}</p>
+            </td>
+          </tr>
+        </table>
+      `),
     };
   }
   return {
