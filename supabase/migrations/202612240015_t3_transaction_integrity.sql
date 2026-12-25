@@ -1,16 +1,96 @@
 BEGIN;
 
+-- Hold the writer locks through preflight and backfill. A separately run
+-- read-only preflight is advisory because data may change before migration.
+LOCK TABLE public.placements, public.charges, public.checkpoint_conclusions IN SHARE ROW EXCLUSIVE MODE;
+
+DO $$
+DECLARE
+  v_placements bigint;
+  v_charges bigint;
+  v_conclusions bigint;
+BEGIN
+  SELECT count(*) INTO v_placements FROM (
+    SELECT 1 FROM public.placements
+    WHERE old_placement_id IS NULL AND application_id IS NOT NULL
+    GROUP BY application_id HAVING count(*) > 1
+  ) duplicates;
+
+  SELECT count(*) INTO v_charges FROM (
+    SELECT 1 FROM public.charges
+    WHERE charge_status <> 'CANCELLED'
+    GROUP BY direction || ':' || object_ref_id || ':' || fee_type || ':' || milestone
+    HAVING count(*) > 1
+  ) duplicates;
+
+  SELECT count(*) INTO v_conclusions FROM (
+    SELECT 1 FROM public.checkpoint_conclusions
+    WHERE conclusion_status <> 'SUPERSEDED'
+    GROUP BY checkpoint_id, metric_code, conclusion_version HAVING count(*) > 1
+  ) duplicates;
+
+  IF v_placements + v_charges + v_conclusions > 0 THEN
+    RAISE EXCEPTION USING ERRCODE = '23505',
+      MESSAGE = 'T3_0015_DUPLICATES: existing duplicate groups must be reconciled',
+      DETAIL = format('placements=%s; charges=%s; checkpoint_conclusions=%s',
+                      v_placements, v_charges, v_conclusions),
+      HINT = 'Run supabase/scripts/t3_0015_preflight.sql. Reconcile with the data owner and retry.';
+  END IF;
+END;
+$$;
+
+
+-- Keep the original keys and RPC definitions for a lossless rollback of
+-- pre-existing rows. New rows are reconciled by the rollback script.
+CREATE SCHEMA nevanta_t3_0015_recovery;
+REVOKE ALL ON SCHEMA nevanta_t3_0015_recovery FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TABLE nevanta_t3_0015_recovery.charge_keys (
+  charge_id text PRIMARY KEY,
+  entitlement_key text NOT NULL
+);
+CREATE TABLE nevanta_t3_0015_recovery.rpc_definitions (
+  function_name text PRIMARY KEY,
+  definition text NOT NULL
+);
+REVOKE ALL ON ALL TABLES IN SCHEMA nevanta_t3_0015_recovery FROM PUBLIC, anon, authenticated, service_role;
+
+INSERT INTO nevanta_t3_0015_recovery.charge_keys (charge_id, entitlement_key)
+SELECT charge_id, entitlement_key FROM public.charges;
+
+INSERT INTO nevanta_t3_0015_recovery.rpc_definitions (function_name, definition)
+SELECT oid::regprocedure::text, pg_get_functiondef(oid)
+FROM pg_proc
+WHERE oid IN (
+  'public.rpc_decide_d1_proposal(text,text,text,date,text)'::regprocedure,
+  'public.rpc_conclude_checkpoint_manual(text,text,text,text,boolean)'::regprocedure,
+  'public.rpc_record_checkpoint_observation(text,text,boolean,boolean,boolean,text,text,text,text,date,date)'::regprocedure,
+  'public.rpc_create_charge(text,text,text,text,text,text,text,text,text,text,bigint,text,text)'::regprocedure,
+  'public.rpc_record_cost(text,text,text,text,bigint,text,text,text,text,text,text)'::regprocedure
+);
+
+
 -- A transferred placement keeps the application and D1 proposal of its origin.
 -- An existing duplicate origin is an integrity error; stop instead of deleting history.
 CREATE UNIQUE INDEX uq_placements_origin_application
   ON public.placements (application_id)
   WHERE old_placement_id IS NULL AND application_id IS NOT NULL;
 
+CREATE UNIQUE INDEX uq_checkpoint_conclusions_approved_version
+  ON public.checkpoint_conclusions (checkpoint_id, metric_code, conclusion_version)
+  WHERE conclusion_status = 'APPROVED';
+
+-- Rebuild in this transaction to avoid intermediate collisions with other
+-- rows' legacy keys when the final canonical keys are unique.
+DROP INDEX public.uq_charges_entitlement_active;
 UPDATE public.charges
 SET entitlement_key = direction || ':' || object_ref_id || ':' || fee_type || ':' || milestone
 WHERE entitlement_key IS DISTINCT FROM direction || ':' || object_ref_id || ':' || fee_type || ':' || milestone;
 
--- Serialize a snapshot entering LOCKED with writes made through rpc_record_cost.
+CREATE UNIQUE INDEX uq_charges_entitlement_active ON public.charges (entitlement_key)
+  WHERE charge_status <> 'CANCELLED';
+
+-- Serialize financial snapshot locks with writes to cost and allocation tables.
 CREATE FUNCTION public._fn_lock_financial_period_for_snapshot()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -27,6 +107,77 @@ REVOKE ALL ON FUNCTION public._fn_lock_financial_period_for_snapshot() FROM PUBL
 CREATE TRIGGER trg_lock_financial_period_for_snapshot
   BEFORE INSERT OR UPDATE OF status ON public.period_snapshots
   FOR EACH ROW EXECUTE FUNCTION public._fn_lock_financial_period_for_snapshot();
+
+-- A volatile trigger function takes a fresh READ COMMITTED snapshot for the
+-- existence check after it has acquired the same lock as the snapshot writer.
+CREATE FUNCTION public._fn_guard_financial_period_write()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  v_old_period text;
+  v_old_customer text;
+  v_new_period text;
+  v_new_customer text;
+  v_lock_key bigint;
+BEGIN
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION USING ERRCODE = '0A000',
+      MESSAGE = 'Financial period writes require READ COMMITTED';
+  END IF;
+
+  IF TG_OP <> 'INSERT' THEN
+    v_old_period := OLD.period_code;
+    v_old_customer := OLD.customer_id;
+  END IF;
+  IF TG_OP <> 'DELETE' THEN
+    v_new_period := NEW.period_code;
+    v_new_customer := NEW.customer_id;
+  END IF;
+
+  -- Use the same order for either direction of a period move.
+  FOR v_lock_key IN
+    SELECT DISTINCT hashtextextended('nevanta:financial-period:' || period_code, 0) AS lock_key
+    FROM (VALUES (v_old_period), (v_new_period)) AS periods(period_code)
+    WHERE period_code IS NOT NULL
+    ORDER BY lock_key
+  LOOP
+    PERFORM pg_advisory_xact_lock(v_lock_key);
+  END LOOP;
+
+  IF EXISTS (
+    SELECT 1 FROM public.period_snapshots s
+    WHERE s.status = 'LOCKED' AND s.snapshot_type IN ('COMMERCIAL', 'CUSTOMER_BILLING')
+      AND (
+        (s.period_code = v_old_period AND (s.customer_id IS NULL OR s.customer_id = v_old_customer))
+        OR
+        (s.period_code = v_new_period AND (s.customer_id IS NULL OR s.customer_id = v_new_customer))
+      )
+  ) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = 'PERIOD_LOCKED',
+      DETAIL = 'A commercial or customer billing snapshot covers the old or new row.';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public._fn_guard_financial_period_write() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER trg_cost_records_financial_period
+  BEFORE INSERT OR UPDATE OR DELETE ON public.cost_records
+  FOR EACH ROW EXECUTE FUNCTION public._fn_guard_financial_period_write();
+
+CREATE TRIGGER trg_cost_allocations_financial_period
+  BEFORE INSERT OR UPDATE OR DELETE ON public.cost_allocations
+  FOR EACH ROW EXECUTE FUNCTION public._fn_guard_financial_period_write();
+
 
 CREATE OR REPLACE FUNCTION rpc_decide_d1_proposal(
   p_proposal_id       TEXT,
@@ -167,6 +318,166 @@ BEGIN
     'ok', true, 'proposal_id', p_proposal_id, 'proposal_status', 'APPROVED',
     'placement_id', v_plc_id, 'cohort_id', v_cohort_id, 'cohort_member_id', v_cm_id, 'duplicate', false
   );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION rpc_record_checkpoint_observation(
+  p_checkpoint_id                TEXT,
+  p_observer_type                TEXT,
+  p_working_at_original_customer BOOLEAN,
+  p_working_anywhere             BOOLEAN,
+  p_has_verified_evidence        BOOLEAN,
+  p_on_behalf_of                 TEXT,
+  p_intake_channel               TEXT,
+  p_note                         TEXT DEFAULT '',
+  p_evidence_id                  TEXT DEFAULT NULL,
+  p_effective_date               DATE DEFAULT NULL,
+  p_end_date                     DATE DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions, pg_temp
+AS $$
+DECLARE
+  v_role      TEXT := auth_nevanta_role();
+  v_user_id   TEXT := auth_nevanta_user_id();
+  v_cp        checkpoints%ROWTYPE;
+  v_obs_id    TEXT := _fn_gen_id('OBS');
+  v_side      TEXT;
+  v_cust_obs  checkpoint_observations%ROWTYPE;
+  v_work_obs  checkpoint_observations%ROWTYPE;
+  v_has_cust  BOOLEAN := FALSE;
+  v_has_work  BOOLEAN := FALSE;
+  v_k03a      TEXT;
+  v_k03b      TEXT;
+  v_mode      TEXT := 'PENDING';
+  v_cp_status TEXT := 'OBSERVED';
+  v_note      TEXT := 'Đang chờ đủ phản hồi hai phía.';
+  v_conc_by   TEXT := NULL;
+  v_conclusion_status TEXT;
+  v_version INTEGER;
+BEGIN
+  IF v_role NOT IN ('ACT-01', 'ACT-02', 'ACT-03', 'ACT-05', 'ACT-12') THEN
+    RETURN _fn_deny_and_log('DX_OBSERVATION', 'CHECKPOINT', p_checkpoint_id, 'Không có quyền ghi nhận quan sát mốc Dx.');
+  END IF;
+  SELECT * INTO v_cp FROM checkpoints WHERE checkpoint_id = p_checkpoint_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'message', 'Không tìm thấy mốc Dx.');
+  END IF;
+  IF NOT is_hub_allowed(v_cp.hub_id) THEN
+    RETURN _fn_deny_and_log('DX_OBSERVATION', 'CHECKPOINT', p_checkpoint_id, 'Từ chối thao tác chéo Hub.');
+  END IF;
+
+  IF p_effective_date IS NOT NULL AND p_effective_date > v_cp.due_date THEN
+    RETURN jsonb_build_object('ok', false, 'error_code', 'INVALID_EFFECTIVE_DATE',
+      'message', 'Ngày hiệu lực việc làm (' || p_effective_date::text || ') lớn hơn ngày mốc (' || v_cp.due_date::text || ') — không đủ điều kiện tính tại Dx (TC-U06-03).');
+  END IF;
+
+  v_side := CASE WHEN upper(p_observer_type) IN ('CUSTOMER', 'EMPLOYER') THEN 'EMPLOYER' ELSE 'WORKER' END;
+
+  INSERT INTO checkpoint_observations (
+    observation_id, checkpoint_id, person_id, side, observed_status, intake_channel,
+    recorded_by, on_behalf_of, note, working_at_original_customer, working_anywhere,
+    has_verified_evidence, evidence_id, employment_effective_date, employment_end_date,
+    is_self_reported_unverified
+  ) VALUES (
+    v_obs_id, p_checkpoint_id, v_cp.person_id, v_side,
+    CASE WHEN p_working_anywhere OR p_working_at_original_customer THEN 'WORKING' ELSE 'RESIGNED' END,
+    p_intake_channel, v_user_id, p_on_behalf_of, COALESCE(p_note, ''),
+    p_working_at_original_customer, p_working_anywhere, p_has_verified_evidence,
+    NULLIF(p_evidence_id, ''), p_effective_date, p_end_date,
+    (v_side = 'WORKER' AND p_working_anywhere AND NOT p_has_verified_evidence)
+  );
+
+  SELECT * INTO v_cust_obs FROM checkpoint_observations WHERE checkpoint_id = p_checkpoint_id AND side = 'EMPLOYER' ORDER BY recorded_at DESC, (observation_id = v_obs_id) DESC, observation_id DESC LIMIT 1;
+  v_has_cust := FOUND;
+  SELECT * INTO v_work_obs FROM checkpoint_observations WHERE checkpoint_id = p_checkpoint_id AND side = 'WORKER' ORDER BY recorded_at DESC, (observation_id = v_obs_id) DESC, observation_id DESC LIMIT 1;
+  v_has_work := FOUND;
+
+  v_k03a := v_cp.k03a_status;
+  v_k03b := v_cp.k03b_status;
+
+  -- Keep manual approvals in force. New observations are retained as evidence
+  -- for the explicit correction path.
+  IF v_cp.checkpoint_status = 'CONCLUDED' AND v_cp.reconciliation_mode = 'PM_APPROVED' THEN
+    v_mode := v_cp.reconciliation_mode;
+    v_cp_status := v_cp.checkpoint_status;
+    v_conc_by := v_cp.concluded_by;
+    v_note := v_cp.conclusion_note;
+  ELSIF v_has_cust AND v_has_work THEN
+    IF v_cust_obs.working_at_original_customer AND v_work_obs.working_at_original_customer AND v_cust_obs.has_verified_evidence THEN
+      v_k03a := 'ACHIEVED';
+      v_k03b := 'ACHIEVED';
+      v_mode := 'AUTO_CONFIRMED';
+      v_cp_status := 'CONCLUDED';
+      v_conc_by := 'SYSTEM_AUTO';
+      v_note := 'Hai phía khớp hoàn toàn -> Hệ thống tự xác nhận theo A05-4.';
+    ELSIF NOT v_cust_obs.working_at_original_customer AND NOT v_work_obs.working_anywhere THEN
+      v_k03a := 'NOT_ACHIEVED';
+      v_k03b := 'NOT_ACHIEVED';
+      v_mode := 'AUTO_CONFIRMED';
+      v_cp_status := 'CONCLUDED';
+      v_conc_by := 'SYSTEM_AUTO';
+      v_note := 'Hai phía khớp không còn làm việc -> Tự động chốt Không đạt.';
+    ELSE
+      v_k03a := CASE WHEN v_cust_obs.working_at_original_customer = v_work_obs.working_at_original_customer
+                     THEN (CASE WHEN v_cust_obs.working_at_original_customer THEN 'ACHIEVED' ELSE 'NOT_ACHIEVED' END)
+                     ELSE 'DISCREPANCY' END;
+      v_k03b := CASE WHEN v_work_obs.working_anywhere THEN
+                  (CASE WHEN v_work_obs.has_verified_evidence THEN 'ACHIEVED' ELSE 'PENDING_VERIFICATION' END)
+                ELSE 'NOT_ACHIEVED' END;
+      v_mode := 'EXCEPTION_QUEUE';
+      v_cp_status := 'OBSERVED';
+      v_note := CASE WHEN NOT v_work_obs.has_verified_evidence THEN 'Tự khai chưa đủ bằng chứng (I17) -> Hàng chờ ngoại lệ.'
+                     ELSE 'Sai lệch hoặc việc làm ngoài -> Hàng chờ ngoại lệ ACT-03/ACT-12.' END;
+
+    END IF;
+
+    v_conclusion_status := CASE WHEN v_mode = 'AUTO_CONFIRMED'
+                                THEN 'AUTO_CONFIRMED' ELSE 'PENDING_APPROVAL' END;
+    IF (
+      SELECT count(DISTINCT metric_code) FROM checkpoint_conclusions
+      WHERE checkpoint_id = p_checkpoint_id AND conclusion_version = v_cp.conclusion_version
+        AND conclusion_status = v_conclusion_status
+        AND ((metric_code = 'K03A' AND conclusion_code = v_k03a)
+          OR (metric_code = 'K03B' AND conclusion_code = v_k03b))
+    ) <> 2 THEN
+      SELECT GREATEST(v_cp.conclusion_version, COALESCE(MAX(conclusion_version), 0)) + 1
+        INTO v_version
+      FROM checkpoint_conclusions WHERE checkpoint_id = p_checkpoint_id;
+
+      UPDATE checkpoint_conclusions
+         SET conclusion_status = 'SUPERSEDED', updated_at = NOW()
+       WHERE checkpoint_id = p_checkpoint_id AND conclusion_status <> 'SUPERSEDED';
+
+      INSERT INTO checkpoint_conclusions
+        (conclusion_id, checkpoint_id, entered_by, conclusion_version, metric_code,
+         conclusion_code, conclusion_status, conclusion_reason)
+      VALUES
+        (_fn_gen_id('CONC'), p_checkpoint_id, v_user_id, v_version, 'K03A', v_k03a, v_conclusion_status, v_note),
+        (_fn_gen_id('CONC'), p_checkpoint_id, v_user_id, v_version, 'K03B', v_k03b, v_conclusion_status, v_note);
+
+      IF v_mode = 'EXCEPTION_QUEUE' THEN
+        INSERT INTO exception_queue (exception_id, source, entity_type, object_id, hub_id, severity, error_code, message, owner_id, due_at, status)
+        VALUES (_fn_gen_id('EXC'), 'K03_RECONCILIATION', 'CHECKPOINT', p_checkpoint_id, v_cp.hub_id, 'HIGH',
+          CASE WHEN NOT v_work_obs.has_verified_evidence THEN 'K03B_UNVERIFIED_I17' ELSE 'K03_DISCREPANCY' END,
+          v_note, 'usr-ops-huu', NOW() + INTERVAL '5 days', 'OPEN')
+        ON CONFLICT DO NOTHING;
+      END IF;
+    END IF;
+  END IF;
+
+  UPDATE checkpoints
+     SET k03a_status = v_k03a, k03b_status = v_k03b, reconciliation_mode = v_mode,
+         checkpoint_status = v_cp_status, conclusion_note = v_note, concluded_by = v_conc_by,
+         conclusion_version = COALESCE(v_version, v_cp.conclusion_version), updated_at = NOW()
+   WHERE checkpoint_id = p_checkpoint_id;
+
+  PERFORM _fn_append_audit('HUMAN', v_user_id, v_role, 'DX_OBSERVATION_RECORDED', 'CHECKPOINT', p_checkpoint_id, 'ALLOW',
+    'Ghi nhận quan sát ' || v_side || ' trên ' || p_checkpoint_id || ' -> ' || v_mode || ' (K03A=' || v_k03a || ', K03B=' || v_k03b || ').');
+
+  RETURN jsonb_build_object('ok', true, 'observation_id', v_obs_id, 'reconciliation_mode', v_mode, 'k03a_status', v_k03a, 'k03b_status', v_k03b);
 END;
 $$;
 

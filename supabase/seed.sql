@@ -683,8 +683,10 @@ INSERT INTO cost_allocation_rules (cost_rule_id, rule_version_id, effective_from
   ('CAR-DEFAULT-V1', 'RV-COST-V1', TIMESTAMPTZ '2027-01-01T00:00:00Z', 'ACTIVE')
 ON CONFLICT (cost_rule_id) DO NOTHING;
 
-INSERT INTO cost_records (cost_id, hub_id, customer_id, category, amount, description, incurred_date, approved_by, voucher_code, borne_by, evidence_id, period_code) VALUES
-  ('COST-01', 'HUB-DHP', 'KH-01', 'ONSITE_OPS', 1200000, 'Chi phí xe đưa đón & tiếp đón đợt nhận việc ngày 01/03/2027', DATE '2027-03-02', 'usr-ops-huu', 'PBC-ACT03-2027-01', 'NEVANTA', 'EV-D1-01', 'Q1/2027')
+-- Skip an existing fixture before the financial period trigger checks the write.
+INSERT INTO cost_records (cost_id, hub_id, customer_id, category, amount, description, incurred_date, approved_by, voucher_code, borne_by, evidence_id, period_code)
+SELECT 'COST-01', 'HUB-DHP', 'KH-01', 'ONSITE_OPS', 1200000, 'Chi phí xe đưa đón & tiếp đón đợt nhận việc ngày 01/03/2027', DATE '2027-03-02', 'usr-ops-huu', 'PBC-ACT03-2027-01', 'NEVANTA', 'EV-D1-01', 'Q1/2027'
+WHERE NOT EXISTS (SELECT 1 FROM cost_records WHERE cost_id = 'COST-01')
 ON CONFLICT (cost_id) DO NOTHING;
 
 INSERT INTO kpi_targets (target_id, hub_id, customer_id, kpi_code, target_value, period_code, status, created_by, approved_by) VALUES
